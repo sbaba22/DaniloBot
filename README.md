@@ -1,54 +1,63 @@
 # DaniloBot
 
-DaniloBot is a C++ implementation of a Perfect Information Monte Carlo (PIMC) agent for "Denari, coppe, spade, bastoni" (informally "Danilo corre senza braccia").
+Solutore per "Denari, coppe, spade, bastoni" (detto anche "Danilo corre senza braccia"): suggerisce la mossa migliore in base alle informazioni disponibili in partita.
 
 
-## How it works
-
-The bot makes decisions by repeatedly simulating possible continuations of the current game.
-
-Since the opponents' cards are unknown, it first generates a plausible complete game state consistent with the information available. It then plays out the remainder of the round from that state, using a combination of heuristics and random chance.
-
-This process is repeated many times for each legal move. The outcome of the simulations is used to estimate the expected value of every available action, and the move with the highest average score is selected.
-
-
-## Features
-
-- Perfect Information Monte Carlo (PIMC) through the determinization of hidden information
-- Heuristic rollout policy
-- Epsilon-greedy simulations give chance to explore different paths
-
-## Project Structure
+## Struttura
 
 ```
 DaniloBot/
-├── include/    # Header files
-├── src/        # Source files
-├── build/      # Build directory (generated)
-├── CMakeLists.txt
-└── README.md
+├── engine/        # Motore in TypeScript (regole, bot, ricerca, arena)
+│   ├── src/
+│   │   ├── cards.ts        # carte come interi 0..39 ordinati per forza
+│   │   ├── rules.ts        # regole complete del gioco
+│   │   ├── observation.ts  # cosa sa ogni giocatore + determinizzazione
+│   │   ├── heuristic.ts    # bot euristico (riferimento e simulazioni)
+│   │   ├── ismcts.ts       # motore di ricerca ISMCTS
+│   │   ├── bots.ts         # interfaccia comune dei bot
+│   │   └── arena.ts        # partite complete tra bot
+│   ├── scripts/arena.ts    # confronto tra bot da riga di comando
+│   └── test/
+└── legacy-cpp/    # vecchio solutore C++ (non più mantenuto)
 ```
 
-## Build
+## Come funziona il motore
 
-Requirements:
+Il gioco è a informazione incompleta. Il motore usa **ISMCTS** (Information Set
+Monte Carlo Tree Search): a ogni iterazione campiona una distribuzione delle
+carte nascoste compatibile con ciò che il giocatore sa, percorre un unico albero
+di ricerca costruito sulle informazioni note e simula il resto del round. Ogni
+giocatore nell'albero massimizza il proprio risultato (vite perse nel round,
+con penalità per l'eliminazione).
 
-- CMake 3.16+
-- C++20 compatible compiler
+## Uso
 
-Compile with:
+Requisiti: Node.js 20+.
 
 ```bash
-cmake -B build
-cmake --build build
+cd engine
+npm install
+npm test                 # test delle regole e del motore
+npm run arena -- --bots ismcts:1000,heuristic,heuristic,heuristic --games 100
 ```
 
-## Future Improvements
+Confronto preciso a coppie (stessi round, stesse carte, in parallelo):
 
-- Better rollout heuristics
-- Better determinization strategies
-- Performance optimizations
-- Improvements on user interaction
-- GUI
+```bash
+npm run bench -- --a ismcts:1000 --b heuristic2 --opp heuristic --rounds 2000
+```
 
-##  This project was made for fun. Making it was considerably less fun.
+Bot disponibili: `random`, `heuristic`, `heuristic2`, `ismcts[:opzioni]`.
+Opzioni di `ismcts` separate da `:` — un numero = iterazioni, `noinf` (niente
+deduzione), `pool=`, `sharp=`, `noise=` (modello di deduzione), `c=`
+(esplorazione), `eps=` (casualità nelle simulazioni), `pol=1|2` (euristica
+nelle simulazioni), `exact=N` (finale esatto sotto N carte), `opp=tree|policy`
+(come giocano gli avversari nell'albero).
+
+## Prossimi passi
+
+- Ricerca esatta nei finali con poche carte
+- Advisor interattivo (suggerisce la mossa durante una partita reale)
+- App per telefono (partite in locale e da remoto)
+
+This project was made for fun. Not much fun was had making it.
