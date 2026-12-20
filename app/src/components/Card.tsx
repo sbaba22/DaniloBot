@@ -1,0 +1,84 @@
+import { ACE_OF_COINS, rankOf, suitOf } from '@danilobot/engine';
+
+const RANK_LABELS = ['A', '2', '3', '4', '5', '6', '7', 'F', 'C', 'R'];
+const SUIT_COLORS = ['#3d7a3d', '#2c5f9e', '#c0392b', '#b8860b'];
+
+/** Icone dei semi: 0 Bastoni, 1 Spade, 2 Coppe, 3 Denari. */
+export function SuitIcon({ suit, size = 28 }: { suit: number; size?: number }) {
+  const color = SUIT_COLORS[suit];
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      {suit === 0 && (
+        <g fill={color}>
+          <path d="M19 3c3 0 5 2.5 4.5 5.5L15 29c-.6 1.4-2.6 1.4-3-.2-.3-1 0-1.6.4-2.6L18 8c-1-.3-1.6-1.3-1.4-2.4C16.8 4 17.8 3 19 3z" />
+          <circle cx="14" cy="17" r="2" />
+          <circle cx="20" cy="12" r="1.6" />
+        </g>
+      )}
+      {suit === 1 && (
+        <g fill={color}>
+          <path d="M16 2l3 4v15h-6V6z" />
+          <rect x="9" y="20" width="14" height="3" rx="1.5" />
+          <rect x="14.5" y="23" width="3" height="5" />
+          <circle cx="16" cy="29" r="2" />
+        </g>
+      )}
+      {suit === 2 && (
+        <g fill={color}>
+          <path d="M7 5h18c0 7-3 11-7.5 12v6H22v3H10v-3h4.5v-6C10 16 7 12 7 5z" />
+        </g>
+      )}
+      {suit === 3 && (
+        <g>
+          <circle cx="16" cy="16" r="12" fill={color} />
+          <circle cx="16" cy="16" r="7.5" fill="none" stroke="#fff6d5" strokeWidth="2.2" />
+          <circle cx="16" cy="16" r="2.5" fill="#fff6d5" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+interface CardProps {
+  /** null = carta coperta */
+  card: number | null;
+  aceHigh?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  onClick?: () => void;
+  disabled?: boolean;
+  highlight?: boolean;
+  label?: string;
+}
+
+export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight, label }: CardProps) {
+  const cls = `card card-${size}${card === null ? ' card-back' : ''}${onClick && !disabled ? ' card-clickable' : ''}${
+    highlight ? ' card-highlight' : ''
+  }${disabled ? ' card-disabled' : ''}`;
+
+  const content =
+    card === null ? (
+      <div className="card-back-pattern" />
+    ) : (
+      <>
+        <span className="card-rank" style={{ color: SUIT_COLORS[suitOf(card)] }}>
+          {RANK_LABELS[rankOf(card)]}
+        </span>
+        <span className="card-suit">
+          <SuitIcon suit={suitOf(card)} size={size === 'sm' ? 18 : size === 'md' ? 28 : 40} />
+        </span>
+        {card === ACE_OF_COINS && aceHigh !== undefined && (
+          <span className={`card-ace-tag ${aceHigh ? 'high' : 'low'}`}>{aceHigh ? 'ALTO' : 'BASSO'}</span>
+        )}
+      </>
+    );
+
+  return onClick ? (
+    <button type="button" className={cls} onClick={onClick} disabled={disabled} aria-label={label}>
+      {content}
+    </button>
+  ) : (
+    <div className={cls} aria-label={label}>
+      {content}
+    </div>
+  );
+}

@@ -36,6 +36,9 @@ export interface Observation {
   completedTricks: PlayedCard[][];
   toMove: number;
   phase: Phase;
+  /** Vite perse nell'ultimo round concluso (per il riepilogo). */
+  roundLivesLost: number[];
+  winner: number | null;
 }
 
 export function observe(state: GameState, me: number): Observation {
@@ -65,6 +68,8 @@ export function observe(state: GameState, me: number): Observation {
     completedTricks: state.completedTricks.slice(),
     toMove: state.toMove,
     phase: state.phase,
+    roundLivesLost: state.roundLivesLost.slice(),
+    winner: state.winner,
   };
 }
 

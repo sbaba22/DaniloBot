@@ -7,6 +7,9 @@ Solutore per "Denari, coppe, spade, bastoni" (detto anche "Danilo corre senza br
 
 ```
 DaniloBot/
+├── app/           # App web installabile (React + Vite, PWA)
+├── worker/        # Versione online su Cloudflare (stanze come Durable Objects)
+├── server/        # Server per il PC (sviluppo / wifi di casa), stessa logica
 ├── engine/        # Motore in TypeScript (regole, bot, ricerca, arena)
 │   ├── src/
 │   │   ├── cards.ts        # carte come interi 0..39 ordinati per forza
@@ -35,8 +38,31 @@ con penalità per l'eliminazione).
 Requisiti: Node.js 20+.
 
 ```bash
-cd engine
-npm install
+npm install              # dalla radice del progetto
+npm run build            # compila l'app
+npm run server           # avvia il server: http://localhost:3000
+```
+
+### Online (Cloudflare, gratuito)
+
+Una volta sola: account Cloudflare gratuito, poi `npx wrangler login` dalla
+cartella `worker/`. Per pubblicare (anche gli aggiornamenti):
+
+```bash
+npm run deploy           # compila l'app e la pubblica con il server online
+```
+
+Si gioca da `https://danilobot.<tuo-sottodominio>.workers.dev`: crea una stanza
+e condividi il link o il QR code.
+
+### Sviluppo
+
+Sviluppo dell'app con ricarica automatica: `npm run server` in un terminale e
+`npm run dev` in un altro (http://localhost:5173).
+
+Test e strumenti del motore (dalla cartella `engine/`):
+
+```bash
 npm test                 # test delle regole e del motore
 npm run arena -- --bots ismcts:1000,heuristic,heuristic,heuristic --games 100
 ```
@@ -57,7 +83,8 @@ nelle simulazioni), `exact=N` (finale esatto sotto N carte), `opp=tree|policy`
 ## Prossimi passi
 
 - Ricerca esatta nei finali con poche carte
-- Advisor interattivo (suggerisce la mossa durante una partita reale)
-- App per telefono (partite in locale e da remoto)
+- Advisor per partite con carte vere
+- Campionati e classifiche dal registro delle partite
+- Server online per giocare a distanza
 
 This project was made for fun. Not much fun was had making it.

@@ -1,0 +1,17 @@
+{
+  "name": "danilobot",
+  "private": true,
+  "workspaces": [
+    "engine",
+    "app",
+    "server",
+    "worker"
+  ],
+  "scripts": {
+    "test": "npm test -w engine",
+    "dev": "npm run dev -w app",
+    "build": "npm run build -w app",
+    "server": "npm start -w server",
+    "deploy": "npm run build -w app && npm run deploy:only -w worker"
+  }
+}

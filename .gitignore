@@ -11,3 +11,6 @@ compile_commands.json
 CMakeUserPresets.json
 
 node_modules/
+server/data/
+app/dist/
+.wrangler/

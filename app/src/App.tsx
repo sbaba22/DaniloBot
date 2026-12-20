@@ -1,0 +1,153 @@
+import { useState } from 'react';
+import { SuitIcon } from './components/Card';
+import { BOT_LEVELS, BotLevel } from './game/engineClient';
+import { LocalGameConfig } from './game/useLocalGame';
+import { LocalGame } from './screens/LocalGame';
+import { Multiplayer } from './screens/Multiplayer';
+import { Records } from './screens/Records';
+
+type Screen =
+  | { name: 'home' }
+  | { name: 'setup' }
+  | { name: 'game'; config: LocalGameConfig; key: number }
+  | { name: 'multiplayer'; code?: string }
+  | { name: 'records' };
+
+const SETTINGS_KEY = 'danilobot.settings.v1';
+const SESSION_KEY = 'danilobot.session.v1';
+
+function loadSettings(): LocalGameConfig {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    if (s) return s;
+  } catch {
+    /* ignora */
+  }
+  return { numPlayers: 4, level: 'medio', hints: true, name: '' };
+}
+
+export default function App() {
+  // Se c'era una partita multiplayer in corso, si rientra direttamente.
+  const [screen, setScreen] = useState<Screen>(() => {
+    // Link di invito (?stanza=CODICE) o partita multiplayer in corso: si va al multiplayer.
+    const code = new URLSearchParams(location.search).get('stanza');
+    if (code) {
+      history.replaceState(null, '', '/');
+      return { name: 'multiplayer', code };
+    }
+    return localStorage.getItem(SESSION_KEY) ? { name: 'multiplayer' } : { name: 'home' };
+  });
+  const home = () => setScreen({ name: 'home' });
+
+  return (
+    <div className="app">
+      {screen.name === 'home' && <Home go={setScreen} />}
+      {screen.name === 'setup' && (
+        <Setup onBack={home} onStart={(config) => setScreen({ name: 'game', config, key: Date.now() })} />
+      )}
+      {screen.name === 'game' && (
+        <LocalGame
+          key={screen.key}
+          config={screen.config}
+          onExit={home}
+          onRestart={() => setScreen({ name: 'game', config: screen.config, key: Date.now() })}
+        />
+      )}
+      {screen.name === 'multiplayer' && <Multiplayer onExit={home} initialCode={screen.code} />}
+      {screen.name === 'records' && <Records onBack={home} />}
+    </div>
+  );
+}
+
+function Home({ go }: { go: (s: Screen) => void }) {
+  return (
+    <div className="home">
+      <div className="logo">
+        {[3, 2, 1, 0].map((s) => (
+          <SuitIcon key={s} suit={s} size={40} />
+        ))}
+      </div>
+      <h1>DaniloBot</h1>
+      <p className="subtitle">Denari, coppe, spade, bastoni</p>
+      <div className="menu">
+        <button type="button" className="primary big" onClick={() => go({ name: 'setup' })}>
+          Gioca contro i bot
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'multiplayer' })}>
+          Multiplayer
+        </button>
+        <button type="button" className="big" disabled>
+          Advisor partita reale <small>(in arrivo)</small>
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'records' })}>
+          Storico partite
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Setup({ onBack, onStart }: { onBack: () => void; onStart: (c: LocalGameConfig) => void }) {
+  const [cfg, setCfg] = useState<LocalGameConfig>(loadSettings);
+  const start = () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(cfg));
+    onStart(cfg);
+  };
+  return (
+    <div className="page">
+      <header className="page-header">
+        <button type="button" className="link" onClick={onBack}>
+          ← Indietro
+        </button>
+        <h2>Nuova partita</h2>
+      </header>
+      <label className="field">
+        <span>Il tuo nome</span>
+        <input
+          value={cfg.name}
+          placeholder="Tu"
+          maxLength={16}
+          onChange={(e) => setCfg({ ...cfg, name: e.target.value })}
+        />
+      </label>
+      <div className="field">
+        <span>Giocatori</span>
+        <div className="segmented">
+          {[3, 4, 5, 6].map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={cfg.numPlayers === n ? 'active' : ''}
+              onClick={() => setCfg({ ...cfg, numPlayers: n })}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Livello dei bot</span>
+        <div className="segmented">
+          {BOT_LEVELS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              className={cfg.level === l.id ? 'active' : ''}
+              onClick={() => setCfg({ ...cfg, level: l.id as BotLevel })}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+        <small className="muted">{BOT_LEVELS.find((l) => l.id === cfg.level)?.description}</small>
+      </div>
+      <label className="field toggle">
+        <input type="checkbox" checked={cfg.hints} onChange={(e) => setCfg({ ...cfg, hints: e.target.checked })} />
+        <span>Suggerimenti disponibili</span>
+      </label>
+      <button type="button" className="primary big" onClick={start}>
+        Inizia
+      </button>
+    </div>
+  );
+}

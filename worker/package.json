@@ -1,0 +1,19 @@
+{
+  "name": "@danilobot/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "deploy:only": "wrangler deploy"
+  },
+  "dependencies": {
+    "@danilobot/engine": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.7.0",
+    "wrangler": "^4.20.0"
+  }
+}
