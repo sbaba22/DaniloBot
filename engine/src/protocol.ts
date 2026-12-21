@@ -8,6 +8,7 @@
  * chiede prima un codice libero con GET /api/new-room, poi invia 'create'.
  */
 
+import type { EloChange } from './accounts';
 import type { Observation } from './observation';
 import type { Move } from './rules';
 
@@ -18,17 +19,21 @@ export interface RoomSettings {
   /** Suggerimenti permessi a tutti (deciso da chi crea la stanza). */
   hints: boolean;
   botLevel: BotLevelId;
+  /** Partita classificata: solo umani con account, niente suggerimenti, conta per l'Elo. */
+  ranked?: boolean;
 }
 
 export interface LobbyPlayer {
   name: string;
   connected: boolean;
   isHost: boolean;
+  /** Solo nelle partite classificate. */
+  elo?: number;
 }
 
 export type ClientMessage =
-  | { t: 'create'; name: string; settings: RoomSettings }
-  | { t: 'join'; name: string }
+  | { t: 'create'; name: string; settings: RoomSettings; session?: string }
+  | { t: 'join'; name: string; session?: string }
   | { t: 'rejoin'; token: string }
   | { t: 'start' }
   | { t: 'move'; move: Move }
@@ -47,6 +52,10 @@ export type ServerMessage =
       bots: boolean[];
       connected: boolean[];
       host: number;
+      /** Tempo rimasto per la mossa (o per il prossimo round), solo nelle classificate. */
+      msLeft: number | null;
+      /** Variazioni di Elo, appena la classifica della partita è decisa. */
+      elo: EloChange[] | null;
     }
   | { t: 'left' }
   | { t: 'error'; message: string };

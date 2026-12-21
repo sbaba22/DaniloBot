@@ -55,6 +55,22 @@ npm run deploy           # compila l'app e la pubblica con il server online
 Si gioca da `https://danilobot.<tuo-sottodominio>.workers.dev`: crea una stanza
 e condividi il link o il QR code.
 
+### Account ed Elo
+
+Chi si registra (nome utente e password) può giocare partite classificate: solo
+persone, da 3 a 6, senza suggerimenti. La partita vale come un duello contro
+ogni avversario in base all'ordine di arrivo; chi esce nello stesso round
+pareggia. Si parte da 1000 e nelle prime 10 partite le variazioni sono doppie
+(`engine/src/elo.ts`). C'è un minuto per mossa, poi gioca il bot; chi esce o
+lascia scadere 3 mosse di fila è eliminato in quel momento.
+
+Non c'è recupero automatico della password: la reimposta l'amministratore.
+
+```bash
+npx wrangler secret put ADMIN_SECRET     # una volta sola, da worker/: scegli un segreto lungo
+ADMIN_SECRET=... npm run reset-password -- https://danilobot.<...>.workers.dev nomeutente
+```
+
 ### Sviluppo
 
 Sviluppo dell'app con ricarica automatica: `npm run server` in un terminale e
@@ -84,7 +100,6 @@ Il finale esatto è spento di default: nelle prove non migliorava il gioco.
 
 ## Prossimi passi
 
-- Advisor per partite con carte vere
 - Campionati e classifiche dal registro delle partite
 - Modello degli avversari più realistico, dai dati delle partite vere
 

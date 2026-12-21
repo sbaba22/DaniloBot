@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { RoomSettings, trickWinner } from '@danilobot/engine';
+import { RANKED_MIN_PLAYERS, RoomSettings, trickWinner } from '@danilobot/engine';
 import { Table } from '../components/Table';
 import { RoundSummary } from '../components/RoundSummary';
+import { loadAccount } from '../game/account';
 import { BOT_LEVELS } from '../game/engineClient';
 import { useHint } from '../game/useHint';
 import { inviteLink, useRemoteGame } from '../game/useRemoteGame';
 
 const NAME_KEY = 'danilobot.name.v1';
 
-export function Multiplayer({ onExit, initialCode = '' }: { onExit: () => void; initialCode?: string }) {
+interface MultiplayerProps {
+  onExit: () => void;
+  /** Apre la schermata di accesso, ricordando il codice della stanza. */
+  onAccount: (code: string) => void;
+  initialCode?: string;
+}
+
+export function Multiplayer({ onExit, onAccount, initialCode = '' }: MultiplayerProps) {
   const remote = useRemoteGame();
   const { lobby, game } = remote;
 
@@ -33,7 +41,7 @@ export function Multiplayer({ onExit, initialCode = '' }: { onExit: () => void; 
       ) : lobby ? (
         <Lobby remote={remote} lobby={lobby} onExit={exit} />
       ) : (
-        <Entry remote={remote} onExit={onExit} initialCode={initialCode} />
+        <Entry remote={remote} onExit={onExit} onAccount={onAccount} initialCode={initialCode} />
       )}
     </>
   );
@@ -41,8 +49,19 @@ export function Multiplayer({ onExit, initialCode = '' }: { onExit: () => void; 
 
 type Remote = ReturnType<typeof useRemoteGame>;
 
-function Entry({ remote, onExit, initialCode }: { remote: Remote; onExit: () => void; initialCode: string }) {
-  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '');
+function Entry({
+  remote,
+  onExit,
+  onAccount,
+  initialCode,
+}: {
+  remote: Remote;
+  onExit: () => void;
+  onAccount: (code: string) => void;
+  initialCode: string;
+}) {
+  const [account] = useState(loadAccount);
+  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? account?.username ?? '');
   const [code, setCode] = useState(initialCode.toUpperCase().slice(0, 4));
   const [settings, setSettings] = useState<RoomSettings>({ numPlayers: 4, hints: false, botLevel: 'medio' });
   const saveName = () => localStorage.setItem(NAME_KEY, name);
@@ -60,6 +79,19 @@ function Entry({ remote, onExit, initialCode }: { remote: Remote; onExit: () => 
         <span>Il tuo nome</span>
         <input value={name} maxLength={16} placeholder="Nome" onChange={(e) => setName(e.target.value)} />
       </label>
+
+      <p className="muted">
+        {account ? (
+          `Account: ${account.username}. Nelle partite classificate si usa il nome utente.`
+        ) : (
+          <>
+            Per le partite classificate serve un account.{' '}
+            <button type="button" className="link inline" onClick={() => onAccount(code)}>
+              Accedi o registrati
+            </button>
+          </>
+        )}
+      </p>
 
       <section className="panel">
         <h3>Entra in una stanza</h3>
@@ -87,8 +119,23 @@ function Entry({ remote, onExit, initialCode }: { remote: Remote; onExit: () => 
 
       <section className="panel">
         <h3>Crea una stanza</h3>
+        <label className="field toggle">
+          <input
+            type="checkbox"
+            checked={!!settings.ranked}
+            disabled={!account}
+            onChange={(e) => setSettings({ ...settings, ranked: e.target.checked })}
+          />
+          <span>Partita classificata (Elo)</span>
+        </label>
+        {settings.ranked && (
+          <small className="muted">
+            Solo persone con account, almeno {RANKED_MIN_PLAYERS}. Niente suggerimenti, 60 secondi per mossa; chi esce
+            prima della fine è eliminato.
+          </small>
+        )}
         <div className="field">
-          <span>Giocatori (i posti vuoti saranno bot)</span>
+          <span>{settings.ranked ? 'Giocatori al massimo' : 'Giocatori (i posti vuoti saranno bot)'}</span>
           <div className="segmented">
             {[3, 4, 5, 6].map((n) => (
               <button
@@ -102,29 +149,33 @@ function Entry({ remote, onExit, initialCode }: { remote: Remote; onExit: () => 
             ))}
           </div>
         </div>
-        <div className="field">
-          <span>Livello dei bot</span>
-          <div className="segmented">
-            {BOT_LEVELS.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                className={settings.botLevel === l.id ? 'active' : ''}
-                onClick={() => setSettings({ ...settings, botLevel: l.id })}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="field toggle">
-          <input
-            type="checkbox"
-            checked={settings.hints}
-            onChange={(e) => setSettings({ ...settings, hints: e.target.checked })}
-          />
-          <span>Suggerimenti permessi a tutti</span>
-        </label>
+        {!settings.ranked && (
+          <>
+            <div className="field">
+              <span>Livello dei bot</span>
+              <div className="segmented">
+                {BOT_LEVELS.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    className={settings.botLevel === l.id ? 'active' : ''}
+                    onClick={() => setSettings({ ...settings, botLevel: l.id })}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="field toggle">
+              <input
+                type="checkbox"
+                checked={settings.hints}
+                onChange={(e) => setSettings({ ...settings, hints: e.target.checked })}
+              />
+              <span>Suggerimenti permessi a tutti</span>
+            </label>
+          </>
+        )}
         <button
           type="button"
           className="primary big"
@@ -152,6 +203,8 @@ function Lobby({
 }) {
   const isHost = lobby.players[lobby.you]?.isHost;
   const free = lobby.settings.numPlayers - lobby.players.length;
+  const ranked = !!lobby.settings.ranked;
+  const missing = ranked ? Math.max(0, RANKED_MIN_PLAYERS - lobby.players.length) : 0;
   return (
     <div className="page">
       <header className="page-header">
@@ -166,22 +219,28 @@ function Lobby({
           <li key={i}>
             {p.name}
             {i === lobby.you && ' (tu)'}
+            {p.elo !== undefined && <span className="muted">Elo {p.elo}</span>}
             {p.isHost && <span className="badge">host</span>}
           </li>
         ))}
         {Array.from({ length: free }, (_, i) => (
           <li key={`f${i}`} className="muted">
-            posto libero → bot
+            {ranked ? 'posto libero' : 'posto libero → bot'}
           </li>
         ))}
       </ul>
       <p className="muted">
-        {lobby.settings.numPlayers} giocatori · bot {lobby.settings.botLevel} · suggerimenti{' '}
-        {lobby.settings.hints ? 'sì' : 'no'}
+        {ranked
+          ? `Partita classificata · da ${RANKED_MIN_PLAYERS} a ${lobby.settings.numPlayers} giocatori`
+          : `${lobby.settings.numPlayers} giocatori · bot ${lobby.settings.botLevel} · suggerimenti ${
+              lobby.settings.hints ? 'sì' : 'no'
+            }`}
       </p>
       {isHost ? (
-        <button type="button" className="primary big" onClick={remote.start}>
-          Inizia{free > 0 ? ` (con ${free} bot)` : ''}
+        <button type="button" className="primary big" onClick={remote.start} disabled={missing > 0}>
+          {missing > 0
+            ? `Mancano ${missing} giocatori`.replace('Mancano 1 giocatori', 'Manca 1 giocatore')
+            : `Inizia${ranked ? ` in ${lobby.players.length}` : free > 0 ? ` (con ${free} bot)` : ''}`}
         </button>
       ) : (
         <p>In attesa che l'host inizi la partita…</p>
@@ -206,6 +265,12 @@ function RemoteGame({
   const version = `${obs.roundIndex}|${obs.phase}|${obs.toMove}|${obs.completedTricks.length}|${obs.trick.length}`;
   const { hint, request } = useHint(obs, version);
   const isHost = obs.me === host;
+  const secondsLeft = useCountdown(game);
+  // Dopo l'eliminazione, o a classifica decisa, uscire non costa nulla.
+  const exitText =
+    settings.ranked && !game.elo && obs.alive[obs.me]
+      ? 'Uscire? Conta come eliminazione e perderai Elo.'
+      : 'Uscire? Il tuo posto verrà preso da un bot.';
 
   let status: string | undefined;
   if (shownTrick) {
@@ -223,11 +288,14 @@ function RemoteGame({
         <button
           type="button"
           className="link"
-          onClick={() => confirm('Uscire? Il tuo posto verrà preso da un bot.') && onExit()}
+          onClick={() => (obs.phase === 'gameOver' || confirm(exitText)) && onExit()}
         >
           ✕ Esci
         </button>
         <span>
+          {secondsLeft !== null && playing && (
+            <span className={secondsLeft <= 15 ? 'time-low' : ''}>⏱ {secondsLeft}s · </span>
+          )}
           Stanza {game.code} · Round {obs.roundIndex + 1}
         </span>
       </header>
@@ -244,22 +312,43 @@ function RemoteGame({
       />
 
       {(obs.phase === 'roundOver' || obs.phase === 'gameOver') && !shownTrick && (
-        <RoundSummary obs={obs} names={names}>
+        <RoundSummary obs={obs} names={names} elo={game.elo}>
           {obs.phase === 'gameOver' ? (
             <button type="button" className="primary" onClick={onExit}>
               Menu
             </button>
           ) : isHost ? (
             <button type="button" className="primary" onClick={remote.nextRound}>
-              Prossimo round
+              Prossimo round{secondsLeft !== null ? ` (${secondsLeft}s)` : ''}
             </button>
           ) : (
-            <span className="muted">In attesa che {names[host] ?? "l'host"} avvii il prossimo round…</span>
+            <span className="muted">
+              {secondsLeft !== null
+                ? `Prossimo round tra ${secondsLeft}s…`
+                : `In attesa che ${names[host] ?? "l'host"} avvii il prossimo round…`}
+            </span>
           )}
         </RoundSummary>
       )}
     </div>
   );
+}
+
+/** Secondi rimasti secondo l'ultimo messaggio del server (null = nessun limite). */
+function useCountdown(game: NonNullable<Remote['game']>): number | null {
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (game.msLeft == null) {
+      setLeft(null);
+      return;
+    }
+    const end = Date.now() + game.msLeft;
+    const update = () => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+    update();
+    const id = setInterval(update, 500);
+    return () => clearInterval(id);
+  }, [game]);
+  return left;
 }
 
 /** Codice, QR code e link da condividere per far entrare gli amici. */

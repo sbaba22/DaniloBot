@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadAccount } from './account';
 import type { ClientMessage, Move, PlayedCard, RoomSettings, ServerMessage } from '@danilobot/engine';
 
 type LobbyMsg = Extract<ServerMessage, { t: 'lobby' }>;
@@ -138,7 +139,7 @@ export function useRemoteGame() {
     try {
       const res = await fetch('/api/new-room');
       const { code } = (await res.json()) as { code: string };
-      open(code, { t: 'create', name: pending.name, settings: pending.settings });
+      open(code, { t: 'create', name: pending.name, settings: pending.settings, session: loadAccount()?.session });
     } catch {
       setBusy(false);
       setError('Server non raggiungibile: controlla la connessione');
@@ -181,7 +182,7 @@ export function useRemoteGame() {
     },
     join: (code: string, name: string) => {
       setBusy(true);
-      open(code.toUpperCase(), { t: 'join', name });
+      open(code.toUpperCase(), { t: 'join', name, session: loadAccount()?.session });
     },
     start: () => send({ t: 'start' }),
     move: (move: Move) => send({ t: 'move', move }),

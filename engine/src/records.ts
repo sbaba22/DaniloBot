@@ -6,6 +6,7 @@
  * possano calcolare in qualunque modo in futuro, anche con regole decise dopo.
  */
 
+import type { EloChange } from './accounts';
 import type { GameState } from './rules';
 
 export interface RoundRecord {
@@ -22,6 +23,8 @@ export interface PlayerRecord {
   name: string;
   kind: 'human' | 'bot';
   botLevel?: string;
+  /** Nome utente, nelle partite classificate. */
+  account?: string;
 }
 
 export interface GameRecord {
@@ -35,6 +38,8 @@ export interface GameRecord {
   winner: number | null;
   /** Campo libero per etichette future (es. "campionato 2027"). */
   tags: string[];
+  /** Presente solo nelle partite classificate concluse. */
+  elo?: EloChange[];
 }
 
 export function newRecord(mode: GameRecord['mode'], players: PlayerRecord[]): GameRecord {

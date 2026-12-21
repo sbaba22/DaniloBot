@@ -11,3 +11,5 @@ export * from './arena';
 export * from './records';
 export * from './protocol';
 export * from './room';
+export * from './elo';
+export * from './accounts';

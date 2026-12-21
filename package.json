@@ -12,6 +12,7 @@
     "dev": "npm run dev -w app",
     "build": "npm run build -w app",
     "server": "npm start -w server",
+    "reset-password": "node server/scripts/reset-password.mjs",
     "deploy": "npm run build -w app && npm run deploy:only -w worker"
   }
 }

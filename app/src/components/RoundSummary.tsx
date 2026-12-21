@@ -1,8 +1,18 @@
-import type { Observation } from '@danilobot/engine';
+import type { EloChange, Observation } from '@danilobot/engine';
 import type { ReactNode } from 'react';
 
 /** Riepilogo di fine round / fine partita. */
-export function RoundSummary({ obs, names, children }: { obs: Observation; names: string[]; children: ReactNode }) {
+export function RoundSummary({
+  obs,
+  names,
+  elo,
+  children,
+}: {
+  obs: Observation;
+  names: string[];
+  elo?: EloChange[] | null;
+  children: ReactNode;
+}) {
   const over = obs.phase === 'gameOver';
   return (
     <div className="modal-backdrop">
@@ -35,8 +45,30 @@ export function RoundSummary({ obs, names, children }: { obs: Observation; names
             )}
           </tbody>
         </table>
+        {elo && (
+          <ol className="elo-changes">
+            {elo
+              .slice()
+              .sort((a, b) => a.place - b.place)
+              .map((c) => (
+                <li key={c.username}>
+                  <span>
+                    {c.place}° {c.username}
+                  </span>
+                  <span>
+                    {c.after} <EloDelta change={c} />
+                  </span>
+                </li>
+              ))}
+          </ol>
+        )}
         <div className="modal-actions">{children}</div>
       </div>
     </div>
   );
+}
+
+function EloDelta({ change }: { change: EloChange }) {
+  const d = change.after - change.before;
+  return <strong className={d < 0 ? 'elo-down' : 'elo-up'}>({d < 0 ? `−${-d}` : `+${d}`})</strong>;
 }

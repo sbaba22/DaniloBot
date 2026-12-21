@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { SuitIcon } from './components/Card';
+import { loadAccount } from './game/account';
 import { BOT_LEVELS, BotLevel } from './game/engineClient';
 import { LocalGameConfig } from './game/useLocalGame';
+import { Account } from './screens/Account';
+import { Leaderboard } from './screens/Leaderboard';
 import { LocalGame } from './screens/LocalGame';
 import { Multiplayer } from './screens/Multiplayer';
 import { Records } from './screens/Records';
@@ -11,6 +14,8 @@ type Screen =
   | { name: 'setup' }
   | { name: 'game'; config: LocalGameConfig; key: number }
   | { name: 'multiplayer'; code?: string }
+  | { name: 'account'; returnCode?: string }
+  | { name: 'leaderboard' }
   | { name: 'records' };
 
 const SETTINGS_KEY = 'danilobot.settings.v1';
@@ -53,13 +58,28 @@ export default function App() {
           onRestart={() => setScreen({ name: 'game', config: screen.config, key: Date.now() })}
         />
       )}
-      {screen.name === 'multiplayer' && <Multiplayer onExit={home} initialCode={screen.code} />}
+      {screen.name === 'multiplayer' && (
+        <Multiplayer
+          onExit={home}
+          initialCode={screen.code}
+          onAccount={(returnCode) => setScreen({ name: 'account', returnCode })}
+        />
+      )}
+      {screen.name === 'account' && (
+        <Account
+          onBack={() =>
+            screen.returnCode === undefined ? home() : setScreen({ name: 'multiplayer', code: screen.returnCode })
+          }
+        />
+      )}
+      {screen.name === 'leaderboard' && <Leaderboard onBack={home} />}
       {screen.name === 'records' && <Records onBack={home} />}
     </div>
   );
 }
 
 function Home({ go }: { go: (s: Screen) => void }) {
+  const account = loadAccount();
   return (
     <div className="home">
       <div className="logo">
@@ -76,11 +96,14 @@ function Home({ go }: { go: (s: Screen) => void }) {
         <button type="button" className="big" onClick={() => go({ name: 'multiplayer' })}>
           Multiplayer
         </button>
-        <button type="button" className="big" disabled>
-          Advisor partita reale <small>(in arrivo)</small>
+        <button type="button" className="big" onClick={() => go({ name: 'leaderboard' })}>
+          Classifica
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'records' })}>
           Storico partite
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'account' })}>
+          {account ? `Account: ${account.username}` : 'Accedi o registrati'}
         </button>
       </div>
     </div>

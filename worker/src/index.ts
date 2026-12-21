@@ -5,20 +5,26 @@
  * - Ogni stanza è un Durable Object identificato dal suo codice: tiene lo
  *   stato della partita, lo salva a ogni mossa (così sopravvive se Cloudflare
  *   la "addormenta") e fa giocare i bot tramite allarmi programmati.
- * - Il registro delle partite sta in un unico Durable Object "Records".
+ * - Il registro delle partite sta in un unico Durable Object "Records",
+ *   gli account e l'Elo in "Accounts".
  *
  * La logica di gioco è la stessa del server per PC (engine/src/room.ts).
  */
 
 import { DurableObject } from 'cloudflare:workers';
 import {
+  ACCOUNT_PATHS,
+  AccountService,
   ClientMessage,
+  EloChange,
   GameRecord,
+  PublicAccount,
   RoomConnection,
   RoomCore,
   RoomData,
   RoomHost,
   ROOM_TIMING,
+  handleAccountRequest,
   handleRoomMessage,
   newRoomData,
   randomRoomCode,
@@ -28,9 +34,14 @@ interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<Room>;
   RECORDS: DurableObjectNamespace<Records>;
-  /** Solo per i test: pause dei bot in millisecondi. */
+  ACCOUNTS: DurableObjectNamespace<Accounts>;
+  /** Per reimpostare le password (wrangler secret put ADMIN_SECRET). */
+  ADMIN_SECRET?: string;
+  /** Solo per i test: tempi in millisecondi. */
   BOT_DELAY_MS?: string;
   TRICK_PAUSE_MS?: string;
+  TURN_MS?: string;
+  NEXT_ROUND_MS?: string;
 }
 
 interface Attachment {
@@ -50,6 +61,8 @@ export default {
     if (url.pathname === '/api/records') {
       return json(await env.RECORDS.getByName('global').list());
     }
+
+    if (ACCOUNT_PATHS.has(url.pathname)) return env.ACCOUNTS.getByName('global').fetch(request);
 
     if (url.pathname === '/ws') {
       const code = (url.searchParams.get('room') ?? '').toUpperCase().trim();
@@ -73,6 +86,8 @@ export class Room extends DurableObject<Env> {
     super(ctx, env);
     if (env.BOT_DELAY_MS) ROOM_TIMING.botDelayMs = Number(env.BOT_DELAY_MS);
     if (env.TRICK_PAUSE_MS) ROOM_TIMING.trickPauseMs = Number(env.TRICK_PAUSE_MS);
+    if (env.TURN_MS) ROOM_TIMING.turnMs = Number(env.TURN_MS);
+    if (env.NEXT_ROUND_MS) ROOM_TIMING.nextRoundMs = Number(env.NEXT_ROUND_MS);
   }
 
   private readonly host: RoomHost = {
@@ -81,11 +96,22 @@ export class Room extends DurableObject<Env> {
       for (const ws of this.socketsFor(token)) ws.send(text);
     },
     isConnected: (token) => this.socketsFor(token).length > 0,
-    scheduleBot: (delayMs) => {
+    schedule: (delayMs) => {
       void this.ctx.storage.setAlarm(Date.now() + delayMs);
     },
     saveRecord: (record) => {
       this.ctx.waitUntil(this.env.RECORDS.getByName('global').save(record));
+    },
+    rateGame: (id, ranking, done) => {
+      this.ctx.waitUntil(
+        this.env.ACCOUNTS.getByName('global')
+          .rate(id, ranking)
+          .then(async (changes) => {
+            done(changes);
+            await this.persist();
+          })
+          .catch((e) => console.error('Elo non registrato:', e)),
+      );
     },
   };
 
@@ -119,9 +145,9 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    const core = await this.load();
     const att = ws.deserializeAttachment() as Attachment;
     const conn: RoomConnection = {
+      account: null,
       get token() {
         return att.token;
       },
@@ -133,11 +159,17 @@ export class Room extends DurableObject<Env> {
     };
     try {
       const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
+      const msg = JSON.parse(text) as ClientMessage;
+      if ((msg.t === 'create' || msg.t === 'join') && msg.session) {
+        conn.account = await this.env.ACCOUNTS.getByName('global').bySession(msg.session);
+        if (ws.readyState !== WebSocket.OPEN) return; // uscito nel frattempo
+      }
+      const core = await this.load();
       this.core = handleRoomMessage(
         core,
         (settings) => new RoomCore(newRoomData(att.code, settings), this.host),
         conn,
-        JSON.parse(text) as ClientMessage,
+        msg,
       );
     } catch (e) {
       conn.send({ t: 'error', message: e instanceof Error ? e.message : String(e) });
@@ -165,7 +197,7 @@ export class Room extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     const core = await this.load();
-    core?.runBot();
+    core?.onTimer();
     await this.persist();
   }
 }
@@ -178,5 +210,28 @@ export class Records extends DurableObject<Env> {
   async list(): Promise<GameRecord[]> {
     const map = await this.ctx.storage.list<GameRecord>({ prefix: 'rec:' });
     return [...map.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+}
+
+export class Accounts extends DurableObject<Env> {
+  private readonly service = new AccountService({
+    get: (key) => this.ctx.storage.get(key),
+    putAll: (entries) => this.ctx.storage.put(entries),
+    delete: async (key) => {
+      await this.ctx.storage.delete(key);
+    },
+    list: async <T>(prefix: string) => [...(await this.ctx.storage.list<T>({ prefix })).values()],
+  });
+
+  fetch(request: Request): Promise<Response> {
+    return handleAccountRequest(this.service, request, this.env.ADMIN_SECRET);
+  }
+
+  bySession(session: string): Promise<PublicAccount | null> {
+    return this.service.bySession(session);
+  }
+
+  rate(gameId: string, ranking: string[][]): Promise<EloChange[]> {
+    return this.service.rateGame(gameId, ranking);
   }
 }

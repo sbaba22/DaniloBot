@@ -7,18 +7,22 @@
  *   npm run server     # avvia il server sulla porta 3000
  */
 
-import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  ACCOUNT_PATHS,
+  AccountService,
+  AccountStore,
   ClientMessage,
   GameRecord,
   ROOM_TIMING,
   RoomConnection,
   RoomCore,
+  handleAccountRequest,
   handleRoomMessage,
   newRoomData,
   randomRoomCode,
@@ -31,6 +35,10 @@ const APP_DIR = join(here, '../../app/dist');
 const DATA_DIR = process.env.DATA_DIR ?? join(here, '../data/games');
 if (process.env.BOT_DELAY_MS) ROOM_TIMING.botDelayMs = Number(process.env.BOT_DELAY_MS);
 if (process.env.TRICK_PAUSE_MS) ROOM_TIMING.trickPauseMs = Number(process.env.TRICK_PAUSE_MS);
+
+if (process.env.TURN_MS) ROOM_TIMING.turnMs = Number(process.env.TURN_MS);
+if (process.env.NEXT_ROUND_MS) ROOM_TIMING.nextRoundMs = Number(process.env.NEXT_ROUND_MS);
+const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE ?? join(DATA_DIR, '../accounts.json');
 
 mkdirSync(DATA_DIR, { recursive: true });
 
@@ -53,6 +61,58 @@ function listRecords(): GameRecord[] {
     .filter((f) => f.endsWith('.json'))
     .map((f) => JSON.parse(readFileSync(join(DATA_DIR, f), 'utf8')) as GameRecord)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+// ---------- Account ----------
+
+/** Archivio degli account in un unico file JSON (basta per pochi amici). */
+function fileStore(path: string): AccountStore {
+  const data = new Map<string, unknown>(
+    existsSync(path) ? Object.entries(JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>) : [],
+  );
+  const save = () => {
+    // Prima un file temporaneo: un'interruzione a metà non rovina gli account.
+    writeFileSync(`${path}.tmp`, JSON.stringify(Object.fromEntries(data)), { mode: 0o600 });
+    renameSync(`${path}.tmp`, path);
+  };
+  return {
+    get: async <T>(key: string) => data.get(key) as T | undefined,
+    putAll: async (entries) => {
+      for (const [k, v] of Object.entries(entries)) data.set(k, v);
+      save();
+    },
+    delete: async (key) => {
+      if (data.delete(key)) save();
+    },
+    list: async <T>(prefix: string) => [...data].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v as T),
+  };
+}
+
+const accounts = new AccountService(fileStore(ACCOUNTS_FILE));
+
+async function accountApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > 8192) {
+      res.writeHead(413).end();
+      return;
+    }
+    chunks.push(chunk);
+  }
+  const method = req.method ?? 'GET';
+  const reply = await handleAccountRequest(
+    accounts,
+    new Request(url, {
+      method,
+      headers: { authorization: req.headers.authorization ?? '' },
+      body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks).toString('utf8'),
+    }),
+    process.env.ADMIN_SECRET,
+  );
+  res.writeHead(reply.status, Object.fromEntries(reply.headers));
+  res.end(await reply.text());
 }
 
 // ---------- Stanze ----------
@@ -81,18 +141,21 @@ function makeCore(room: LiveRoom, code: string, settings: Parameters<typeof newR
       if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     },
     isConnected: (token) => room.sockets.get(token)?.readyState === 1,
-    scheduleBot: (delay) => {
+    schedule: (delay) => {
       if (room.timer) clearTimeout(room.timer);
       room.timer = setTimeout(() => {
         room.timer = null;
         try {
-          room.core?.runBot();
+          room.core?.onTimer();
         } catch (e) {
-          console.error('Errore del bot:', e);
+          console.error('Errore del timer:', e);
         }
       }, delay);
     },
     saveRecord,
+    rateGame: (id, ranking, done) => {
+      accounts.rateGame(id, ranking).then(done, (e) => console.error('Elo non registrato:', e));
+    },
   });
 }
 
@@ -107,6 +170,14 @@ function freeCode(): string {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
+  if (ACCOUNT_PATHS.has(url.pathname)) {
+    accountApi(req, res, url).catch((e) => {
+      console.error('Errore account:', e);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    return;
+  }
   if (url.pathname === '/api/records') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(listRecords()));
@@ -157,13 +228,18 @@ wss.on('connection', (socket, req) => {
     },
   };
 
-  socket.on('message', (data) => {
+  socket.on('message', async (data) => {
     try {
+      const msg = JSON.parse(String(data)) as ClientMessage;
+      if (msg.t === 'create' || msg.t === 'join') {
+        conn.account = await accounts.bySession(msg.session);
+        if (socket.readyState !== socket.OPEN) return; // uscito nel frattempo
+      }
       room.core = handleRoomMessage(
         room.core,
         (settings) => makeCore(room, code, settings),
         conn,
-        JSON.parse(String(data)) as ClientMessage,
+        msg,
       );
     } catch (e) {
       conn.send({ t: 'error', message: e instanceof Error ? e.message : String(e) });
