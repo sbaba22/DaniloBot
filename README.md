@@ -1,7 +1,10 @@
 # DaniloBot
 
-Solutore per "Denari, coppe, spade, bastoni" (detto anche "Danilo corre senza braccia"): suggerisce la mossa migliore in base alle informazioni disponibili in partita.
+App per giocare a "Denari, coppe, spade, bastoni" (detto anche "Danilo corre senza braccia"), da telefono o da computer:
 
+- contro i bot, con suggerimenti sulla mossa migliore;
+- in multiplayer con gli amici, in stanze con codice, link o QR code;
+- in partite classificate, con account e punteggio Elo.
 
 ## Struttura
 
@@ -16,10 +19,18 @@ DaniloBot/
 │   │   ├── rules.ts        # regole complete del gioco
 │   │   ├── observation.ts  # cosa sa ogni giocatore + determinizzazione
 │   │   ├── heuristic.ts    # bot euristico (riferimento e simulazioni)
+│   │   ├── inference.ts    # deduzione delle carte avversarie
 │   │   ├── ismcts.ts       # motore di ricerca ISMCTS
+│   │   ├── exact.ts        # finale esatto (spento di default)
 │   │   ├── bots.ts         # interfaccia comune dei bot
-│   │   └── arena.ts        # partite complete tra bot
-│   ├── scripts/arena.ts    # confronto tra bot da riga di comando
+│   │   ├── arena.ts        # partite complete tra bot
+│   │   ├── bench.ts        # confronto a coppie tra bot
+│   │   ├── protocol.ts     # messaggi tra app e server
+│   │   ├── room.ts         # logica delle stanze multiplayer
+│   │   ├── records.ts      # registro delle partite
+│   │   ├── accounts.ts     # account, sessioni e password
+│   │   └── elo.ts          # calcolo dell'Elo
+│   ├── scripts/            # arena e bench da riga di comando
 │   └── test/
 └── legacy-cpp/    # vecchio solutore C++ (non più mantenuto)
 ```
@@ -32,6 +43,10 @@ carte nascoste compatibile con ciò che il giocatore sa, percorre un unico alber
 di ricerca costruito sulle informazioni note e simula il resto del round. Ogni
 giocatore nell'albero massimizza il proprio risultato (vite perse nel round,
 con penalità per l'eliminazione).
+
+Le distribuzioni non sono tutte ugualmente probabili: il motore dà più peso a
+quelle che spiegano meglio le dichiarazioni e le giocate viste finora
+(`engine/src/inference.ts`).
 
 ## Uso
 
@@ -55,15 +70,21 @@ npm run deploy           # compila l'app e la pubblica con il server online
 Si gioca da `https://danilobot.<tuo-sottodominio>.workers.dev`: crea una stanza
 e condividi il link o il QR code.
 
+L'app installata sul telefono si aggiorna da sola: scarica la versione nuova
+quando la apri con internet attivo, e la usa dalla volta dopo che la chiudi e
+la riapri.
+
 ### Account ed Elo
 
 Chi si registra (nome utente e password) può giocare partite classificate: solo
 persone, da 3 a 6, senza suggerimenti. La partita vale come un duello contro
-ogni avversario in base all'ordine di arrivo; chi esce nello stesso round
-pareggia. Si parte da 1000 e nelle prime 10 partite le variazioni sono doppie
-(`engine/src/elo.ts`). Ci sono 3 minuti per mossa:
-se scadono, o se qualcuno esce, un bot gioca al suo posto finché non rientra
-(con il codice della stanza, anche da un altro dispositivo).
+ogni avversario in base all'ordine di arrivo; chi viene eliminato nello stesso
+round pareggia. Si parte da 1000 e nelle prime 10 partite le variazioni sono
+doppie (`engine/src/elo.ts`).
+
+Ci sono 3 minuti per mossa: se scadono, o se qualcuno lascia la partita, un bot
+gioca al suo posto finché non rientra (con il codice della stanza, anche da un
+altro dispositivo).
 
 Non c'è recupero automatico della password: la reimposta l'amministratore.
 
@@ -88,6 +109,21 @@ Confronto preciso a coppie (stessi round, stesse carte, in parallelo):
 
 ```bash
 npm run bench -- --a ismcts:1000 --b heuristic2 --opp heuristic --rounds 2000
+```
+
+Test del multiplayer: servono un server acceso e una cartella dati a parte,
+perché creano partite e account veri. Dalla radice, in un terminale:
+
+```bash
+DATA_DIR=/tmp/danilobot-prova/games BOT_DELAY_MS=0 TRICK_PAUSE_MS=0 npm run server
+```
+
+e in un altro:
+
+```bash
+(cd app && MP_URL=http://127.0.0.1:3000 npx vitest run)    # interfaccia
+(cd server && npx tsx scripts/smoke.ts)                    # partita normale
+(cd server && npx tsx scripts/smoke-ranked.ts)             # partita classificata
 ```
 
 Bot disponibili: `random`, `heuristic`, `heuristic2`, `ismcts[:opzioni]`.
