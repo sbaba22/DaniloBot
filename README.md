@@ -80,11 +80,12 @@ deduzione), `pool=`, `sharp=`, `noise=` (modello di deduzione), `c=`
 nelle simulazioni), `exact=N` (finale esatto sotto N carte), `opp=tree|policy`
 (come giocano gli avversari nell'albero).
 
+Il finale esatto è spento di default: nelle prove non migliorava il gioco.
+
 ## Prossimi passi
 
-- Ricerca esatta nei finali con poche carte
 - Advisor per partite con carte vere
 - Campionati e classifiche dal registro delle partite
-- Server online per giocare a distanza
+- Modello degli avversari più realistico, dai dati delle partite vere
 
 This project was made for fun. Not much fun was had making it.

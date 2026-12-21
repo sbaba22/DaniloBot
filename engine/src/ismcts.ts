@@ -45,7 +45,7 @@ export const DEFAULT_ISMCTS: IsmctsOptions = {
   rolloutEpsilon: 0.1,
   inference: {},
   policy: 2,
-  exactBelow: 0,
+  exactBelow: 0, // spento: nelle prove non migliorava il gioco
   opponentModel: 'tree',
 };
 
