@@ -80,7 +80,10 @@ describe.skipIf(!MP_URL)('app: partita classificata contro server reale', () => 
       ws.on('open', () => ws.send(JSON.stringify({ t: 'join', name: '', session })));
       ws.on('message', (d) => {
         const m = JSON.parse(String(d)) as ServerMessage;
-        if (m.t !== 'game' || m.obs.toMove !== m.obs.me) return;
+        if (m.t !== 'game') return;
+        // Quando il giocatore dell'interfaccia esce, il ruolo di host passa a uno di loro.
+        if (m.obs.phase === 'roundOver' && m.host === m.obs.me) ws.send(JSON.stringify({ t: 'nextRound' }));
+        if (m.obs.toMove !== m.obs.me) return;
         if (m.obs.phase !== 'declare' && m.obs.phase !== 'play') return;
         const legal = legalMovesObs(m.obs);
         ws.send(JSON.stringify({ t: 'move', move: legal[Math.floor(Math.random() * legal.length)] }));
@@ -89,6 +92,14 @@ describe.skipIf(!MP_URL)('app: partita classificata contro server reale', () => 
     fireEvent.click(await until(() => button('Inizia in 3')));
     await until(() => screen.queryByText(/⏱/));
     expect(button(/Suggerimento/)).toBeNull();
+
+    // Si esce a metà partita e si rientra: il codice è già compilato.
+    window.confirm = () => true;
+    fireEvent.click(button('✕ Esci')!);
+    fireEvent.click(button('Multiplayer')!);
+    expect((screen.getByPlaceholderText('CODICE') as HTMLInputElement).value).toBe(code);
+    fireEvent.click(button('Entra')!);
+    await until(() => container.querySelector('.table') ?? container.querySelector('.elo-changes'));
 
     for (let i = 0; i < 5000 && !container.querySelector('.elo-changes'); i++) {
       const target =

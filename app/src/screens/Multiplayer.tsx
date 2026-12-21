@@ -9,6 +9,10 @@ import { useHint } from '../game/useHint';
 import { inviteLink, useRemoteGame } from '../game/useRemoteGame';
 
 const NAME_KEY = 'danilobot.name.v1';
+/** Ultima classificata lasciata a metà: il codice è già pronto per rientrare. */
+const LAST_ROOM_KEY = 'danilobot.lastRoom.v1';
+
+const formatTime = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
 interface MultiplayerProps {
   onExit: () => void;
@@ -22,6 +26,8 @@ export function Multiplayer({ onExit, onAccount, initialCode = '' }: Multiplayer
   const { lobby, game } = remote;
 
   const exit = () => {
+    if (game?.settings.ranked && game.obs.phase !== 'gameOver') localStorage.setItem(LAST_ROOM_KEY, game.code);
+    else localStorage.removeItem(LAST_ROOM_KEY);
     if (lobby || game) remote.leave();
     onExit();
   };
@@ -62,7 +68,9 @@ function Entry({
 }) {
   const [account] = useState(loadAccount);
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? account?.username ?? '');
-  const [code, setCode] = useState(initialCode.toUpperCase().slice(0, 4));
+  const [code, setCode] = useState(() =>
+    (initialCode || (localStorage.getItem(LAST_ROOM_KEY) ?? '')).toUpperCase().slice(0, 4),
+  );
   const [settings, setSettings] = useState<RoomSettings>({ numPlayers: 4, hints: false, botLevel: 'medio' });
   const saveName = () => localStorage.setItem(NAME_KEY, name);
 
@@ -130,8 +138,8 @@ function Entry({
         </label>
         {settings.ranked && (
           <small className="muted">
-            Solo persone con account, almeno {RANKED_MIN_PLAYERS}. Niente suggerimenti, 60 secondi per mossa; chi esce
-            prima della fine è eliminato.
+            Solo persone con account, almeno {RANKED_MIN_PLAYERS}. Niente suggerimenti, 3 minuti per mossa. Se esci, un
+            bot gioca per te finché non rientri.
           </small>
         )}
         <div className="field">
@@ -266,11 +274,9 @@ function RemoteGame({
   const { hint, request } = useHint(obs, version);
   const isHost = obs.me === host;
   const secondsLeft = useCountdown(game);
-  // Dopo l'eliminazione, o a classifica decisa, uscire non costa nulla.
-  const exitText =
-    settings.ranked && !game.elo && obs.alive[obs.me]
-      ? 'Uscire? Conta come eliminazione e perderai Elo.'
-      : 'Uscire? Il tuo posto verrà preso da un bot.';
+  const exitText = settings.ranked
+    ? `Uscire? Un bot giocherà per te; puoi rientrare con il codice ${game.code}.`
+    : 'Uscire? Il tuo posto verrà preso da un bot.';
 
   let status: string | undefined;
   if (shownTrick) {
@@ -294,11 +300,17 @@ function RemoteGame({
         </button>
         <span>
           {secondsLeft !== null && playing && (
-            <span className={secondsLeft <= 15 ? 'time-low' : ''}>⏱ {secondsLeft}s · </span>
+            <span className={secondsLeft <= 15 ? 'time-low' : ''}>⏱ {formatTime(secondsLeft)} · </span>
           )}
           Stanza {game.code} · Round {obs.roundIndex + 1}
         </span>
       </header>
+
+      {playing && obs.alive[obs.me] && game.bots[obs.me] && (
+        <button type="button" className="primary" onClick={remote.resume}>
+          Il bot sta giocando per te: riprendi
+        </button>
+      )}
 
       <Table
         obs={obs}
@@ -319,12 +331,12 @@ function RemoteGame({
             </button>
           ) : isHost ? (
             <button type="button" className="primary" onClick={remote.nextRound}>
-              Prossimo round{secondsLeft !== null ? ` (${secondsLeft}s)` : ''}
+              Prossimo round{secondsLeft !== null ? ` (${formatTime(secondsLeft)})` : ''}
             </button>
           ) : (
             <span className="muted">
               {secondsLeft !== null
-                ? `Prossimo round tra ${secondsLeft}s…`
+                ? `Prossimo round tra ${formatTime(secondsLeft)}…`
                 : `In attesa che ${names[host] ?? "l'host"} avvii il prossimo round…`}
             </span>
           )}

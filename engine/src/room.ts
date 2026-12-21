@@ -6,8 +6,8 @@
  * - I giocatori sono identificati dal loro token segreto, non dalla posizione.
  * - L'ambiente che ospita la stanza fornisce un RoomHost: invio dei messaggi,
  *   stato delle connessioni, timer, salvataggio del registro e dell'Elo.
- * - Nelle partite classificate c'è un tempo limite per mossa, e chi esce (o
- *   resta inattivo) è eliminato in quel momento: il posto passa a un bot.
+ * - Nelle partite classificate c'è un tempo limite per mossa. Se qualcuno esce
+ *   o non muove in tempo, un bot gioca al suo posto finché non rientra.
  */
 
 import type { EloChange, PublicAccount } from './accounts';
@@ -24,13 +24,11 @@ export const ROOM_TIMING = {
   botDelayMs: 700,
   trickPauseMs: 1500,
   /** Partite classificate: tempo per una mossa e pausa massima tra i round. */
-  turnMs: 60_000,
-  nextRoundMs: 15_000,
+  turnMs: 180_000,
+  nextRoundMs: 60_000,
 };
 
 export const RANKED_MIN_PLAYERS = 3;
-/** Mosse scadute di fila dopo le quali si è considerati usciti. */
-const MAX_TIMEOUTS = 3;
 
 /** Una stanza inattiva da più di così si può riutilizzare. */
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
@@ -40,10 +38,10 @@ export interface RoomSeat {
   /** Segreto del giocatore; vuoto per i bot. */
   token: string;
   bot: boolean;
-  /** Partite classificate: resta anche se il posto passa a un bot. */
+  /** Solo nelle partite classificate. */
   account?: { username: string; elo: number };
-  /** Mosse scadute di fila. */
-  timeouts?: number;
+  /** Partite classificate: assente, un bot gioca al suo posto finché non rientra. */
+  away?: boolean;
 }
 
 export interface RoomData {
@@ -58,7 +56,7 @@ export interface RoomData {
   lastActivity: number;
   /** Partite classificate: scadenza della mossa o del prossimo round. */
   deadline?: number | null;
-  /** Posti usciti di classifica, in ordine; chi esce insieme sta nello stesso gruppo. */
+  /** Posti eliminati, in ordine; chi esce insieme sta nello stesso gruppo. */
   outs?: number[][];
   /** Classifica finale (nomi utente, dal primo), appena è decisa. */
   ranking?: string[][] | null;
@@ -171,26 +169,63 @@ export class RoomCore {
     this.broadcast();
   }
 
-  /** Uscita volontaria: a partita iniziata il posto passa a un bot. */
+  /**
+   * Uscita volontaria: a partita iniziata il posto passa a un bot (nelle
+   * classificate solo finché il giocatore non rientra).
+   */
   leave(token: string): void {
     const d = this.data;
     const i = this.seatOf(token);
     if (i < 0) return;
     if (!this.started) {
       this.removeLobbySeat(token);
+    } else if (this.ranked) {
+      this.setAway(d.seats[i]);
+      if (d.state!.toMove === i) this.scheduleNext();
     } else {
-      if (this.ranked) this.markOut([i]);
       const seat = d.seats[i];
       seat.bot = true;
       seat.token = '';
       seat.name = `${seat.name} (bot)`;
-      if (d.hostToken === token) {
-        d.hostToken = d.seats.find((s) => !s.bot && this.host.isConnected(s.token))?.token ?? '';
-      }
+      this.passHost(token);
       this.touch();
       this.scheduleNext();
     }
     this.broadcast();
+  }
+
+  /** Se `token` era l'host, il ruolo passa a un altro giocatore presente. */
+  private passHost(token: string): void {
+    const d = this.data;
+    if (d.hostToken !== token) return;
+    d.hostToken = d.seats.find((s) => !s.bot && !s.away && this.host.isConnected(s.token))?.token ?? '';
+  }
+
+  private setAway(seat: RoomSeat): void {
+    seat.away = true;
+    this.passHost(seat.token);
+  }
+
+  /** Il giocatore è tornato: riprende il posto dal bot. */
+  resume(token: string): void {
+    const d = this.data;
+    const i = this.seatOf(token);
+    if (i < 0 || !d.seats[i].away) return;
+    d.seats[i].away = false;
+    if (!d.hostToken) d.hostToken = token;
+    this.touch();
+    if (d.state?.toMove === i) this.scheduleNext();
+  }
+
+  /** Token del posto di questo account in una classificata già iniziata. */
+  tokenForAccount(account: PublicAccount | null | undefined): string | null {
+    if (!account || !this.ranked || !this.started) return null;
+    return this.data.seats.find((s) => s.account?.username === account.username)?.token ?? null;
+  }
+
+  private botPlays(p: number): boolean {
+    const seat = this.data.seats[p];
+    return seat.bot || !!seat.away;
   }
 
   private removeLobbySeat(token: string): void {
@@ -232,7 +267,7 @@ export class RoomCore {
     if (!s) throw new Error('La partita non è iniziata');
     if (s.toMove !== this.seatOf(token)) throw new Error('Non è il tuo turno');
     if (!legalMoves(s).some((m) => moveKey(m) === moveKey(move))) throw new Error('Mossa non valida');
-    this.data.seats[s.toMove].timeouts = 0;
+    this.data.seats[s.toMove].away = false;
     this.apply(move);
   }
 
@@ -260,7 +295,7 @@ export class RoomCore {
     const s = d.state;
     if (!s || s.phase === 'gameOver') return;
     const seat = s.phase === 'roundOver' ? null : d.seats[s.toMove];
-    if (!seat?.bot) {
+    if (!seat || !this.botPlays(s.toMove)) {
       // Scadenza di un umano o della pausa tra i round (solo classificate).
       if (!d.deadline) return;
       const left = d.deadline - Date.now();
@@ -272,14 +307,7 @@ export class RoomCore {
         this.advanceRound();
         return;
       }
-      seat.timeouts = (seat.timeouts ?? 0) + 1;
-      if (seat.timeouts >= MAX_TIMEOUTS) {
-        const token = seat.token;
-        this.host.send(token, { t: 'left' });
-        this.host.send(token, { t: 'error', message: 'Sei uscito dalla partita per inattività' });
-        this.leave(token); // il bot giocherà questa mossa
-        return;
-      }
+      this.setAway(seat);
     }
     const bot = botFromSpec(BOT_SPECS[this.data.settings.botLevel]);
     this.apply(bot.choose(observe(s, s.toMove), cryptoRng));
@@ -306,8 +334,7 @@ export class RoomCore {
   }
 
   /**
-   * Segna i posti usciti di classifica (eliminati insieme o usciti dalla
-   * partita). Quando ne resta al massimo uno la classifica è decisa.
+   * Segna i posti eliminati in questo round. Quando ne resta al massimo uno la classifica è decisa.
    */
   private markOut(seats: number[]): void {
     const d = this.data;
@@ -344,7 +371,7 @@ export class RoomCore {
     const s = d.state;
     d.deadline = null;
     if (!s || s.phase === 'gameOver') return;
-    if (s.phase !== 'roundOver' && d.seats[s.toMove].bot) {
+    if (s.phase !== 'roundOver' && this.botPlays(s.toMove)) {
       this.host.schedule(ROOM_TIMING.botDelayMs + extraDelay);
       return;
     }
@@ -383,9 +410,9 @@ export class RoomCore {
           code: d.code,
           settings: d.settings,
           obs: observe(d.state, i),
-          names: d.seats.map((p) => p.name),
-          bots: d.seats.map((p) => p.bot),
-          connected: d.seats.map((p) => p.bot || this.host.isConnected(p.token)),
+          names: d.seats.map((p) => (p.away ? `${p.name} (bot)` : p.name)),
+          bots: d.seats.map((_, p) => this.botPlays(p)),
+          connected: d.seats.map((p, j) => this.botPlays(j) || this.host.isConnected(p.token)),
           host: hostIndex,
           msLeft: d.deadline ? Math.max(0, d.deadline - Date.now()) : null,
           elo: d.elo ?? null,
@@ -436,11 +463,14 @@ export function handleRoomMessage(
     }
     case 'join': {
       if (!core) throw new Error('Stanza non trovata');
-      joined(core, core.addPlayer(String(msg.name ?? ''), conn.account));
+      const back = core.tokenForAccount(conn.account);
+      if (back) core.resume(back);
+      joined(core, back ?? core.addPlayer(String(msg.name ?? ''), conn.account));
       return core;
     }
     case 'rejoin': {
       if (!core || core.seatOf(msg.token) < 0) throw new Error('Impossibile rientrare nella stanza');
+      core.resume(msg.token);
       joined(core, msg.token);
       return core;
     }
@@ -460,8 +490,9 @@ export function handleRoomMessage(
       return room;
     }
     case 'leave': {
-      if (core && conn.token) core.leave(conn.token);
-      conn.token = null;
+      const token = conn.token;
+      conn.token = null; // prima, così chi esce non risulta più connesso
+      if (core && token) core.leave(token);
       conn.send({ t: 'left' });
       return core;
     }

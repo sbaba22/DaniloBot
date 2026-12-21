@@ -61,8 +61,9 @@ Chi si registra (nome utente e password) può giocare partite classificate: solo
 persone, da 3 a 6, senza suggerimenti. La partita vale come un duello contro
 ogni avversario in base all'ordine di arrivo; chi esce nello stesso round
 pareggia. Si parte da 1000 e nelle prime 10 partite le variazioni sono doppie
-(`engine/src/elo.ts`). C'è un minuto per mossa, poi gioca il bot; chi esce o
-lascia scadere 3 mosse di fila è eliminato in quel momento.
+(`engine/src/elo.ts`). Ci sono 3 minuti per mossa:
+se scadono, o se qualcuno esce, un bot gioca al suo posto finché non rientra
+(con il codice della stanza, anche da un altro dispositivo).
 
 Non c'è recupero automatico della password: la reimposta l'amministratore.
 

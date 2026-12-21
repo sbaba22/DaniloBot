@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EloChange } from '../src/accounts';
-import type { ServerMessage } from '../src/protocol';
-import { ROOM_TIMING, RoomCore, RoomHost, newRoomData, validSettings } from '../src/room';
+import type { ClientMessage, ServerMessage } from '../src/protocol';
+import { ROOM_TIMING, RoomConnection, RoomCore, RoomHost, handleRoomMessage, newRoomData, validSettings } from '../src/room';
 import { legalMoves } from '../src/rules';
 
 const account = (username: string) => ({ username, elo: 1000, games: 0, wins: 0 });
@@ -76,19 +76,33 @@ describe('stanza classificata', () => {
     }
   });
 
-  it('chi esce è ultimo; quando ne resta uno la classifica è decisa', () => {
+  it('chi esce non è eliminato: il bot tiene il posto e si rientra con l’account', () => {
     const { core, tokens, rated } = rankedRoom(['Anna', 'Bruno', 'Carla']);
     core.start(tokens[0]);
-    core.leave(tokens[1]);
+    const s = core.data.state!;
+    const p = s.toMove;
+    const name = ['Anna', 'Bruno', 'Carla'][p];
+    const msgs: ServerMessage[] = [];
+    const conn: RoomConnection = { token: tokens[p], send: (m) => void msgs.push(m) };
+    const send = (m: ClientMessage) => handleRoomMessage(core, () => core, conn, m);
+
+    send({ t: 'leave' });
+    expect(conn.token).toBeNull();
+    expect(core.data.hostToken).not.toBe(tokens[p]);
+    vi.advanceTimersByTime(5);
+    expect(s.declarations[p]).not.toBeNull(); // ha giocato il bot
     expect(rated).toHaveLength(0);
-    core.leave(tokens[0]);
-    expect(rated).toEqual([[['Carla'], ['Anna'], ['Bruno']]]);
-    core.leave(tokens[2]);
-    expect(rated).toHaveLength(1);
+
+    conn.account = account('Estraneo');
+    expect(() => send({ t: 'join', name: '' })).toThrow('già iniziata');
+    conn.account = account(name);
+    send({ t: 'join', name: '' });
+    expect(msgs.at(-1)).toMatchObject({ t: 'joined', seat: p, token: tokens[p] });
+    expect(core.data.seats[p].away).toBe(false);
   });
 
-  it('senza mosse: gioca il bot, poi si esce per inattività e la partita finisce da sola', () => {
-    const { core, tokens, sent, rated } = rankedRoom(['Anna', 'Bruno', 'Carla']);
+  it('se il tempo scade gioca il bot; chi torna riprende con il tempo pieno', () => {
+    const { core, tokens } = rankedRoom(['Anna', 'Bruno', 'Carla']);
     core.start(tokens[0]);
     const s = core.data.state!;
     const first = s.toMove;
@@ -96,18 +110,27 @@ describe('stanza classificata', () => {
     expect(s.toMove).toBe(first);
     vi.advanceTimersByTime(1001);
     expect(s.declarations[first]).not.toBeNull();
-    vi.advanceTimersByTime(60 * 60_000);
-    expect(s.phase).toBe('gameOver');
+    expect(core.data.seats[first].away).toBe(true);
+    core.resume(tokens[first]);
+    expect(core.data.seats[first].away).toBe(false);
+    while (s.toMove !== first) core.move(tokens[s.toMove], legalMoves(s)[0]);
+    expect(core.data.deadline).toBe(Date.now() + ROOM_TIMING.turnMs);
+  });
+
+  it('se tutti spariscono la partita finisce da sola', () => {
+    const { core, tokens, rated } = rankedRoom(['Anna', 'Bruno', 'Carla']);
+    core.start(tokens[0]);
+    vi.advanceTimersByTime(3 * 60 * 60_000);
+    expect(core.data.state!.phase).toBe('gameOver');
     expect(rated).toHaveLength(1);
-    expect(sent.some((x) => x.msg.t === 'left')).toBe(true);
   });
 
   it('se la registrazione dell’Elo fallisce, si riprova', () => {
     const { core, tokens, rated, opts } = rankedRoom(['Anna', 'Bruno', 'Carla']);
     opts.failRating = true;
     core.start(tokens[0]);
-    core.leave(tokens[0]);
-    core.leave(tokens[1]);
+    tokens.forEach((t) => core.leave(t));
+    vi.advanceTimersByTime(3 * 60 * 60_000);
     expect(core.data.elo ?? null).toBeNull();
     opts.failRating = false;
     core.rateIfNeeded();

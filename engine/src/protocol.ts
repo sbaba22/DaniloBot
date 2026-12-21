@@ -49,6 +49,7 @@ export type ServerMessage =
       settings: RoomSettings;
       obs: Observation;
       names: string[];
+      /** Posti giocati da un bot, anche solo finché il giocatore non rientra. */
       bots: boolean[];
       connected: boolean[];
       host: number;

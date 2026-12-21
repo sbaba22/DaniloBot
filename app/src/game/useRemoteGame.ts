@@ -187,6 +187,11 @@ export function useRemoteGame() {
     start: () => send({ t: 'start' }),
     move: (move: Move) => send({ t: 'move', move }),
     nextRound: () => send({ t: 'nextRound' }),
+    /** Riprende il posto che il bot sta tenendo per noi. */
+    resume: () => {
+      const session = loadSession();
+      if (session) send({ t: 'rejoin', token: session.token });
+    },
     leave: () => {
       send({ t: 'leave' });
       localStorage.removeItem(SESSION_KEY);
