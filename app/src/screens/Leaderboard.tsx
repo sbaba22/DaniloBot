@@ -30,7 +30,7 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
             <thead>
               <tr>
                 <th></th>
-                <th>Elo</th>
+                <th>Punti</th>
                 <th>Partite</th>
                 <th>Vittorie</th>
               </tr>
@@ -43,6 +43,7 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
                   </td>
                   <td>
                     {a.elo}
+                    <span className="muted"> ±{a.sd}</span>
                     {a.games < PROVISIONAL_GAMES && '?'}
                   </td>
                   <td>{a.games}</td>
@@ -51,9 +52,12 @@ export function Leaderboard({ onBack }: { onBack: () => void }) {
               ))}
             </tbody>
           </table>
-          {list.some((a) => a.games < PROVISIONAL_GAMES) && (
-            <small className="muted">? = meno di {PROVISIONAL_GAMES} partite: punteggio ancora provvisorio</small>
-          )}
+          <small className="muted">
+            Punti ricalcolati ogni volta su tutte le partite classificate: contano tutte allo stesso modo, e battere
+            chi poi si rivela forte vale di più. Si parte da 1000; ± indica quanto il punteggio è ancora incerto.
+            {list.some((a) => a.games < PROVISIONAL_GAMES) &&
+              ` ? = meno di ${PROVISIONAL_GAMES} partite: punteggio provvisorio.`}
+          </small>
         </>
       )}
     </div>

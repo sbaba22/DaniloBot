@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from '../src/protocol';
 import { ROOM_TIMING, RoomConnection, RoomCore, RoomHost, handleRoomMessage, newRoomData, validSettings } from '../src/room';
 import { legalMoves } from '../src/rules';
 
-const account = (username: string) => ({ username, elo: 1000, games: 0, wins: 0 });
+const account = (username: string) => ({ username, elo: 1000, sd: 120, games: 0, wins: 0 });
 
 /** Stanza classificata con timer simulati; `failRating` fa fallire la registrazione dell'Elo. */
 function rankedRoom(names: string[]) {

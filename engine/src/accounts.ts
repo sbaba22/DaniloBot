@@ -6,7 +6,7 @@
  * l'hash con sale (PBKDF2), delle sessioni solo l'hash del token.
  */
 
-import { START_ELO, eloDeltas, placesFromRanking } from './elo';
+import { PlacedGame, PRIOR_SD, START_ELO, computeRatings, placesFromRanking } from './elo';
 
 export interface AccountStore {
   get<T>(key: string): Promise<T | undefined>;
@@ -20,6 +20,8 @@ export interface AccountStore {
 export interface PublicAccount {
   username: string;
   elo: number;
+  /** Incertezza del punteggio (vedi elo.ts). */
+  sd: number;
   games: number;
   wins: number;
 }
@@ -96,7 +98,16 @@ function sameHash(a: string, b: string): boolean {
 const accountKey = (username: string) => `account:${username.toLowerCase()}`;
 const failuresKey = (username: string) => `failures:${username.toLowerCase()}`;
 
-const toPublic = ({ username, elo, games, wins }: StoredAccount): PublicAccount => ({ username, elo, games, wins });
+const toPublic = ({ username, elo, sd, games, wins }: StoredAccount): PublicAccount => ({
+  username,
+  elo,
+  sd: sd ?? PRIOR_SD,
+  games,
+  wins,
+});
+
+/** Versione del calcolo dei punteggi: se cambia, tutto si ricalcola dallo storico. */
+const RATING_MODEL = 'storico-1';
 
 function checkUsername(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
@@ -133,6 +144,7 @@ export class AccountService {
       const account: StoredAccount = {
         username,
         elo: START_ELO,
+        sd: PRIOR_SD,
         games: 0,
         wins: 0,
         ...(await this.newCredentials(password)),
@@ -189,6 +201,9 @@ export class AccountService {
   }
 
   async leaderboard(): Promise<PublicAccount[]> {
+    if ((await this.store.get<string>('meta:ratingModel')) !== RATING_MODEL) {
+      await this.exclusive(() => this.recompute());
+    }
     const all = await this.store.list<StoredAccount>('account:');
     return all
       .filter((a) => a.games > 0)
@@ -206,29 +221,55 @@ export class AccountService {
       const done = await this.store.get<EloChange[]>(`rated:${gameId}`);
       if (done) return done;
       const places = placesFromRanking(ranking);
-      const accounts: StoredAccount[] = [];
       for (const username of places.keys()) {
-        const a = await this.store.get<StoredAccount>(accountKey(username));
-        if (!a) throw new AccountError(`Utente inesistente: ${username}`, 404);
-        accounts.push(a);
+        if (!(await this.store.get(accountKey(username)))) throw new AccountError(`Utente inesistente: ${username}`, 404);
       }
-      const place = (a: StoredAccount) => places.get(a.username)!;
-      const deltas = eloDeltas(accounts.map((a) => ({ elo: a.elo, games: a.games, place: place(a) })));
-      const entries: Record<string, unknown> = {};
-      const changes = accounts.map((a, i): EloChange => {
-        const after = a.elo + deltas[i];
-        entries[accountKey(a.username)] = {
-          ...a,
-          elo: after,
-          games: a.games + 1,
-          wins: a.wins + (place(a) === 1 ? 1 : 0),
-        } satisfies StoredAccount;
-        return { username: a.username, place: place(a), before: a.elo, after };
-      });
-      entries[`rated:${gameId}`] = changes;
-      await this.store.putAll(entries);
+      const before = computeRatings(await this.rankedGames());
+      const changes = [...places].map(
+        ([username, place]): EloChange => ({
+          username,
+          place,
+          before: before.get(username)?.rating ?? START_ELO,
+          after: 0,
+        }),
+      );
+      // Prima si salva la partita, poi si ricalcolano tutti i punteggi.
+      const after = await this.recompute({ [`rated:${gameId}`]: changes });
+      for (const c of changes) c.after = after.get(c.username)?.rating ?? c.before;
+      await this.store.putAll({ [`rated:${gameId}`]: changes });
       return changes;
     });
+  }
+
+  /** Partite classificate registrate (`rated:<id>`), come piazzamenti. */
+  private async rankedGames(): Promise<PlacedGame[]> {
+    const all = await this.store.list<EloChange[]>('rated:');
+    return all.map((changes) => changes.map((c) => ({ id: c.username, place: c.place })));
+  }
+
+  /**
+   * Ricalcola i punteggi di tutti gli account da tutte le partite classificate,
+   * scrivendo insieme `entries` (es. la partita nuova). Da chiamare dentro exclusive().
+   */
+  private async recompute(entries: Record<string, unknown> = {}) {
+    if (Object.keys(entries).length > 0) await this.store.putAll(entries);
+    const ratings = computeRatings(await this.rankedGames());
+    const updates: Record<string, unknown> = { 'meta:ratingModel': RATING_MODEL };
+    for (const a of await this.store.list<StoredAccount>('account:')) {
+      const r = ratings.get(a.username);
+      const next: StoredAccount = {
+        ...a,
+        elo: r?.rating ?? START_ELO,
+        sd: r?.sd ?? PRIOR_SD,
+        games: r?.games ?? 0,
+        wins: r?.wins ?? 0,
+      };
+      if (next.elo !== a.elo || next.sd !== a.sd || next.games !== a.games || next.wins !== a.wins) {
+        updates[accountKey(a.username)] = next;
+      }
+    }
+    await this.store.putAll(updates);
+    return ratings;
   }
 
   private async newCredentials(password: string) {
