@@ -42,6 +42,16 @@ export interface GameRecord {
   elo?: EloChange[];
 }
 
+/** Partite a cui ha partecipato un account (classificate e non). */
+export function recordsOfAccount(records: GameRecord[], username: string): GameRecord[] {
+  return records.filter((r) => r.players.some((p) => p.account === username));
+}
+
+/** Sessione inviata come "Authorization: Bearer ..." (stringa vuota se manca). */
+export function bearerToken(authorization: string | null | undefined): string {
+  return (authorization ?? '').replace(/^Bearer /, '');
+}
+
 export function newRecord(mode: GameRecord['mode'], players: PlayerRecord[]): GameRecord {
   return {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,

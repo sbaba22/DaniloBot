@@ -154,7 +154,14 @@ export class RoomCore {
       const { username, elo } = account;
       d.seats.push({ name: username, token, bot: false, account: { username, elo } });
     } else {
-      d.seats.push({ name: name.trim().slice(0, 16) || `Giocatore ${d.seats.length + 1}`, token, bot: false });
+      // Anche nelle partite normali chi ha fatto l'accesso viene legato al suo account,
+      // così la partita compare nel suo storico (il nome mostrato resta quello scelto).
+      d.seats.push({
+        name: name.trim().slice(0, 16) || `Giocatore ${d.seats.length + 1}`,
+        token,
+        bot: false,
+        ...(account && { account: { username: account.username, elo: account.elo } }),
+      });
     }
     if (!d.hostToken) d.hostToken = token;
     this.touch();
@@ -400,7 +407,7 @@ export class RoomCore {
             name: p.name,
             connected: this.host.isConnected(p.token),
             isHost: p.token === d.hostToken,
-            ...(p.account && { elo: p.account.elo }),
+            ...(this.ranked && p.account && { elo: p.account.elo }),
           })),
           you: i,
         });
@@ -416,6 +423,7 @@ export class RoomCore {
           host: hostIndex,
           msLeft: d.deadline ? Math.max(0, d.deadline - Date.now()) : null,
           elo: d.elo ?? null,
+          ...(d.state.phase === 'gameOver' && d.record && { record: d.record }),
         });
       }
     });

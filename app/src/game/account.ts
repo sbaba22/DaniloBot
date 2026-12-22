@@ -1,6 +1,6 @@
 /** Account del giocatore: sessione salvata sul dispositivo e chiamate al server. */
 
-import type { PublicAccount } from '@danilobot/engine';
+import type { GameRecord, PublicAccount } from '@danilobot/engine';
 
 const KEY = 'danilobot.account.v1';
 
@@ -78,3 +78,6 @@ export function logout(): void {
 }
 
 export const fetchLeaderboard = () => api<PublicAccount[]>('/api/leaderboard');
+
+/** Partite online a cui ha partecipato l'account (serve l'accesso). */
+export const fetchMyRecords = () => api<GameRecord[]>('/api/records');

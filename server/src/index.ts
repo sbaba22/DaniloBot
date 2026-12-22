@@ -22,10 +22,12 @@ import {
   ROOM_TIMING,
   RoomConnection,
   RoomCore,
+  bearerToken,
   handleAccountRequest,
   handleRoomMessage,
   newRoomData,
   randomRoomCode,
+  recordsOfAccount,
   roomReusable,
 } from '@danilobot/engine';
 
@@ -179,8 +181,23 @@ const server = createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/records') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(listRecords()));
+    // Solo le partite dell'account che chiede: il registro completo resta privato.
+    const session = bearerToken(req.headers.authorization);
+    (session ? accounts.bySession(session) : Promise.resolve(null)).then(
+      (account) => {
+        if (!account) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Accesso richiesto' }));
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(recordsOfAccount(listRecords(), account.username)));
+      },
+      () => {
+        res.writeHead(500);
+        res.end();
+      },
+    );
     return;
   }
   if (url.pathname === '/api/new-room') {

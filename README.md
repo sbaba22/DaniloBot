@@ -97,6 +97,13 @@ npx wrangler secret put ADMIN_SECRET     # una volta sola, da worker/: scegli un
 ADMIN_SECRET=... npm run reset-password -- https://danilobot.<...>.workers.dev nomeutente
 ```
 
+### Storico partite
+
+Ogni dispositivo tiene le partite giocate da lì (contro i bot e multiplayer).
+Il server conserva il registro completo di tutte le partite online, ma lo
+mostra solo per account: chi ha fatto l'accesso vede anche le partite online
+a cui ha partecipato con quell'account da altri dispositivi.
+
 ### Sviluppo
 
 Sviluppo dell'app con ricarica automatica: `npm run server` in un terminale e

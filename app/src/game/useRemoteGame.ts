@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadAccount } from './account';
+import { saveRecord } from './records';
 import type { ClientMessage, Move, PlayedCard, RoomSettings, ServerMessage } from '@danilobot/engine';
 
 type LobbyMsg = Extract<ServerMessage, { t: 'lobby' }>;
@@ -68,6 +69,8 @@ export function useRemoteGame() {
         gameRef.current = null;
         break;
       case 'game': {
+        // A partita finita il server manda il registro: resta nello storico di questo dispositivo.
+        if (msg.record) saveRecord(msg.record);
         const prev = gameRef.current;
         if (
           prev &&

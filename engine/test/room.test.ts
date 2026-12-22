@@ -138,3 +138,39 @@ describe('stanza classificata', () => {
     expect(rated[1]).toEqual(rated[0]);
   });
 });
+
+describe('storico delle partite normali', () => {
+  it("lega all'account chi ha fatto l'accesso e manda il registro solo a partita finita", () => {
+    const sent: { token: string; msg: ServerMessage }[] = [];
+    const host: RoomHost = {
+      send: (token, msg) => void sent.push({ token, msg }),
+      isConnected: () => true,
+      schedule: () => undefined,
+      saveRecord: () => undefined,
+      rateGame: () => undefined,
+    };
+    const settings = validSettings({ numPlayers: 3, hints: true, ranked: false, botLevel: 'facile' });
+    const core = new RoomCore(newRoomData('PROV', settings), host);
+    const tokens = [core.addPlayer('Anna', account('anna')), core.addPlayer('Ospite'), core.addPlayer('Bruno', account('bruno'))];
+    core.broadcast();
+    const lobby = sent.filter((m) => m.msg.t === 'lobby').at(-1)!.msg;
+    expect(lobby.t === 'lobby' && lobby.players.every((p) => p.elo === undefined)).toBe(true);
+
+    core.start(tokens[0]);
+    expect(core.data.record!.players.map((p) => p.account)).toEqual(['anna', undefined, 'bruno']);
+    expect(core.data.record!.players.map((p) => p.name)).toEqual(['Anna', 'Ospite', 'Bruno']);
+
+    const s = core.data.state!;
+    while (s.phase !== 'gameOver') {
+      const games = sent.filter((m) => m.msg.t === 'game');
+      expect(games.every((m) => m.msg.t === 'game' && m.msg.record === undefined)).toBe(true);
+      sent.length = 0;
+      if (s.phase === 'roundOver') core.nextRound(tokens[0]);
+      const moves = legalMoves(s);
+      core.move(tokens[s.toMove], moves[Math.floor(Math.random() * moves.length)]);
+    }
+    const last = sent.filter((m) => m.msg.t === 'game');
+    expect(last).toHaveLength(3);
+    for (const m of last) expect(m.msg.t === 'game' && m.msg.record?.winner).toBe(s.winner);
+  });
+});

@@ -109,3 +109,15 @@ describe('account', () => {
     expect(board.map((a) => a.elo)).toEqual([1024, 988, 988]);
   });
 });
+
+describe('storico per account', async () => {
+  const { recordsOfAccount, bearerToken, newRecord } = await import('../src/records');
+  it('mostra solo le partite in cui c’era l’account', () => {
+    const a = newRecord('multiplayer', [{ name: 'A', kind: 'human', account: 'anna' }, { name: 'B', kind: 'human' }]);
+    const b = newRecord('multiplayer', [{ name: 'Anna', kind: 'human' }, { name: 'C', kind: 'human', account: 'carla' }]);
+    expect(recordsOfAccount([a, b], 'anna')).toEqual([a]);
+    expect(recordsOfAccount([a, b], 'nessuno')).toEqual([]);
+    expect(bearerToken('Bearer abc')).toBe('abc');
+    expect(bearerToken(null)).toBe('');
+  });
+});

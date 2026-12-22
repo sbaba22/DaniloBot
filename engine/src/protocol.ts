@@ -10,6 +10,7 @@
 
 import type { EloChange } from './accounts';
 import type { Observation } from './observation';
+import type { GameRecord } from './records';
 import type { Move } from './rules';
 
 export type BotLevelId = 'facile' | 'medio' | 'difficile';
@@ -57,6 +58,8 @@ export type ServerMessage =
       msLeft: number | null;
       /** Variazioni di Elo, appena la classifica della partita è decisa. */
       elo: EloChange[] | null;
+      /** Registro completo, a partita finita: ogni giocatore lo salva nel suo storico. */
+      record?: GameRecord;
     }
   | { t: 'left' }
   | { t: 'error'; message: string };

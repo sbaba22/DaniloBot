@@ -20,6 +20,8 @@ import {
   GameRecord,
   PublicAccount,
   RoomConnection,
+  bearerToken,
+  recordsOfAccount,
   RoomCore,
   RoomData,
   RoomHost,
@@ -59,7 +61,11 @@ export default {
     if (url.pathname === '/api/new-room') return json({ code: randomRoomCode() });
 
     if (url.pathname === '/api/records') {
-      return json(await env.RECORDS.getByName('global').list());
+      // Solo le partite dell'account che chiede: il registro completo resta privato.
+      const session = bearerToken(request.headers.get('authorization'));
+      const account = session ? await env.ACCOUNTS.getByName('global').bySession(session) : null;
+      if (!account) return new Response(JSON.stringify({ error: 'Accesso richiesto' }), { status: 401 });
+      return json(await env.RECORDS.getByName('global').listFor(account.username));
     }
 
     if (ACCOUNT_PATHS.has(url.pathname)) return env.ACCOUNTS.getByName('global').fetch(request);
@@ -210,6 +216,10 @@ export class Records extends DurableObject<Env> {
   async list(): Promise<GameRecord[]> {
     const map = await this.ctx.storage.list<GameRecord>({ prefix: 'rec:' });
     return [...map.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  async listFor(username: string): Promise<GameRecord[]> {
+    return recordsOfAccount(await this.list(), username);
   }
 }
 
