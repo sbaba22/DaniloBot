@@ -36,6 +36,12 @@ async function playUntilEnd(container: HTMLElement, maxSteps = 20000): Promise<n
       fireEvent.click(alto);
       continue;
     }
+    // Al massimo un giocatore è segnato di turno, e quando tocca a me sono io.
+    const now = container.querySelectorAll('.turn-chip-now');
+    expect(now.length).toBeLessThanOrEqual(1);
+    if (container.querySelector('.turn-msg, .declare-bar')) {
+      expect(now[0]?.classList.contains('turn-chip-me')).toBe(true);
+    }
     const decl = container.querySelector<HTMLButtonElement>('.declare-btn:not([disabled])');
     if (decl) {
       fireEvent.click(decl);

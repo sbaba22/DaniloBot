@@ -287,6 +287,84 @@ button.card:disabled {
 }
 .seat-turn {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.25), 0 0 16px rgba(242, 193, 78, 0.35);
+  background: rgba(242, 193, 78, 0.08);
+}
+.turn-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--felt-dark);
+  border-radius: 999px;
+  padding: 1px 7px;
+  animation: turn-pulse 1.4s ease-in-out infinite;
+}
+@keyframes turn-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-tag {
+    animation: none;
+  }
+}
+
+/* Ordine del giro in corso: chip numerate, quella di turno evidenziata. */
+.turn-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.turn-order-title {
+  color: var(--muted);
+  margin-right: 4px;
+}
+.turn-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 2px solid transparent;
+}
+.turn-sep {
+  color: var(--muted);
+}
+.turn-chip-pos {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.15);
+}
+.turn-chip-me .turn-chip-name {
+  font-weight: 700;
+}
+.turn-chip-done {
+  opacity: 0.55;
+}
+.turn-chip-done-label {
+  color: var(--muted);
+}
+.turn-chip-now {
+  border-color: var(--accent);
+  background: rgba(242, 193, 78, 0.18);
+  opacity: 1;
+}
+.turn-chip-now .turn-chip-pos {
+  background: var(--accent);
+  color: var(--felt-dark);
 }
 .seat-out {
   opacity: 0.45;
