@@ -174,3 +174,63 @@ describe('storico delle partite normali', () => {
     for (const m of last) expect(m.msg.t === 'game' && m.msg.record?.winner).toBe(s.winner);
   });
 });
+
+describe('host che se ne va in una partita normale', () => {
+  /** Partita a 3 (Anna host, Bruno, un bot) portata a fine round. */
+  function roundOverRoom() {
+    const online = new Set<string>();
+    const host: RoomHost = {
+      send: () => undefined,
+      isConnected: (t) => online.has(t),
+      schedule: () => undefined,
+      saveRecord: () => undefined,
+      rateGame: () => undefined,
+    };
+    const settings = validSettings({ numPlayers: 3, hints: false, ranked: false, botLevel: 'facile' });
+    const core = new RoomCore(newRoomData('HOST', settings), host);
+    const [anna, bruno] = [core.addPlayer('Anna'), core.addPlayer('Bruno')];
+    online.add(anna).add(bruno);
+    core.start(anna);
+    const s = core.data.state!;
+    while (s.phase !== 'roundOver') {
+      if (core.data.seats[s.toMove].bot) core.onTimer();
+      else core.move(core.data.seats[s.toMove].token, legalMoves(s)[0]);
+    }
+    const rejoin = (token: string) => {
+      online.add(token);
+      handleRoomMessage(core, () => core, { token: null, send: () => undefined }, { t: 'rejoin', token });
+    };
+    const drop = (token: string) => {
+      online.delete(token);
+      core.disconnected(token);
+    };
+    return { core, s, anna, bruno, online, rejoin, drop };
+  }
+
+  it("se l'host esce mentre l'altro è scollegato, chi rientra può avviare il round", () => {
+    const { core, s, anna, bruno, online, rejoin, drop } = roundOverRoom();
+    drop(bruno);
+    online.delete(anna);
+    core.leave(anna);
+    rejoin(bruno);
+    core.nextRound(bruno);
+    expect(s.phase).not.toBe('roundOver');
+  });
+
+  it('una stanza già rimasta senza host si sblocca al rientro', () => {
+    const { core, anna, bruno, online, rejoin, drop } = roundOverRoom();
+    drop(bruno);
+    online.delete(anna);
+    core.leave(anna);
+    core.data.hostToken = ''; // come la lasciava la versione precedente
+    rejoin(bruno);
+    expect(core.data.hostToken).toBe(bruno);
+  });
+
+  it("se l'host perde la connessione il ruolo passa a chi è rimasto", () => {
+    const { core, s, anna, bruno, drop } = roundOverRoom();
+    drop(anna);
+    core.nextRound(bruno);
+    expect(s.phase).not.toBe('roundOver');
+  });
+});

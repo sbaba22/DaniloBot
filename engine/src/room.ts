@@ -48,7 +48,7 @@ export interface RoomData {
   code: string;
   settings: RoomSettings;
   seats: RoomSeat[];
-  /** Token dell'host (chi ha creato la stanza). */
+  /** Token dell'host: chi ha creato la stanza, o chi ne ha preso il posto. */
   hostToken: string;
   state: GameState | null;
   record: GameRecord | null;
@@ -194,23 +194,26 @@ export class RoomCore {
       seat.bot = true;
       seat.token = '';
       seat.name = `${seat.name} (bot)`;
-      this.passHost(token);
       this.touch();
       this.scheduleNext();
     }
     this.broadcast();
   }
 
-  /** Se `token` era l'host, il ruolo passa a un altro giocatore presente. */
-  private passHost(token: string): void {
+  /**
+   * A partita iniziata, se l'host non è presente il ruolo passa a chi lo è.
+   * Se in quel momento non c'è nessuno, lo prende il primo che si ricollega
+   * (altrimenti nessuno potrebbe più avviare il round).
+   */
+  private ensureHost(): void {
     const d = this.data;
-    if (d.hostToken !== token) return;
-    d.hostToken = d.seats.find((s) => !s.bot && !s.away && this.host.isConnected(s.token))?.token ?? '';
+    if (!this.started) return;
+    const present = d.seats.filter((s) => !s.bot && !s.away && this.host.isConnected(s.token));
+    if (present.length > 0 && !present.some((s) => s.token === d.hostToken)) d.hostToken = present[0].token;
   }
 
   private setAway(seat: RoomSeat): void {
     seat.away = true;
-    this.passHost(seat.token);
   }
 
   /** Il giocatore è tornato: riprende il posto dal bot. */
@@ -219,7 +222,6 @@ export class RoomCore {
     const i = this.seatOf(token);
     if (i < 0 || !d.seats[i].away) return;
     d.seats[i].away = false;
-    if (!d.hostToken) d.hostToken = token;
     this.touch();
     if (d.state?.toMove === i) this.scheduleNext();
   }
@@ -394,6 +396,7 @@ export class RoomCore {
 
   /** Invia a ciascun giocatore la sua vista aggiornata. */
   broadcast(): void {
+    this.ensureHost();
     const d = this.data;
     const hostIndex = d.seats.findIndex((s) => s.token === d.hostToken && !s.bot);
     d.seats.forEach((seat, i) => {

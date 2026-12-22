@@ -278,6 +278,8 @@ function RemoteGame({
     ? `Uscire? Un bot giocherà per te; puoi rientrare con il codice ${game.code}.`
     : 'Uscire? Il tuo posto verrà preso da un bot.';
 
+  const askExit = () => (obs.phase === 'gameOver' || confirm(exitText)) && onExit();
+
   let status: string | undefined;
   if (shownTrick) {
     const w = trickWinner(shownTrick);
@@ -294,7 +296,7 @@ function RemoteGame({
         <button
           type="button"
           className="link"
-          onClick={() => (obs.phase === 'gameOver' || confirm(exitText)) && onExit()}
+          onClick={askExit}
         >
           ✕ Esci
         </button>
@@ -339,6 +341,12 @@ function RemoteGame({
                 ? `Prossimo round tra ${formatTime(secondsLeft)}…`
                 : `In attesa che ${names[host] ?? "l'host"} avvii il prossimo round…`}
             </span>
+          )}
+          {/* Il riepilogo copre il tasto Esci in alto. */}
+          {obs.phase === 'roundOver' && (
+            <button type="button" className="link" onClick={askExit}>
+              Esci
+            </button>
           )}
         </RoundSummary>
       )}
