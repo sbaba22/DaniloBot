@@ -16,7 +16,7 @@ import { Observation, legalMovesObs, sampleState } from './observation';
 import { InferenceOptions, makeSampler } from './inference';
 import { PolicyVersion, policyMove } from './heuristic';
 import { cardsInHands, solveExact } from './exact';
-import { GameState, Move, applyMove, legalMoves, moveKey } from './rules';
+import { GameState, Move, applyMove, moveKey, pruneLastAce, searchMoves } from './rules';
 import { Rng, pick } from './rng';
 
 export interface IsmctsOptions {
@@ -88,6 +88,13 @@ function rewardToLivesLost(value: number): number {
   return (1 - value) * 4;
 }
 
+function rootSearchMoves(obs: Observation): Move[] {
+  const moves = legalMovesObs(obs);
+  if (obs.phase !== 'play') return moves;
+  const need = (obs.declarations[obs.me] ?? 0) - obs.tricksWon[obs.me];
+  return pruneLastAce(moves, obs.handSizes[obs.me], need);
+}
+
 function roundInProgress(s: GameState): boolean {
   return s.phase === 'declare' || s.phase === 'play';
 }
@@ -98,7 +105,7 @@ export function ismctsSearch(
   options: Partial<IsmctsOptions> = {},
 ): MoveStats[] {
   const opts = { ...DEFAULT_ISMCTS, ...options };
-  const rootMoves = legalMovesObs(obs);
+  const rootMoves = rootSearchMoves(obs);
   if (rootMoves.length === 0) throw new Error('Nessuna mossa legale per me');
 
   const sample =
@@ -116,7 +123,7 @@ export function ismctsSearch(
       if (opts.opponentModel === 'policy' && state.toMove !== obs.me) {
         const m =
           rng() < opts.rolloutEpsilon
-            ? pick(rng, legalMoves(state))
+            ? pick(rng, searchMoves(state))
             : policyMove(state, state.toMove, opts.policy);
         const k = moveKey(m);
         let child = node.children.get(k);
@@ -129,7 +136,7 @@ export function ismctsSearch(
         continue;
       }
 
-      const legal = legalMoves(state);
+      const legal = searchMoves(state);
       const untried: Move[] = [];
       let bestChild: Node | null = null;
       let bestScore = -Infinity;
@@ -173,7 +180,7 @@ export function ismctsSearch(
       while (roundInProgress(state)) {
         const move =
           rng() < opts.rolloutEpsilon
-            ? pick(rng, legalMoves(state))
+            ? pick(rng, searchMoves(state))
             : policyMove(state, state.toMove, opts.policy);
         applyMove(state, move);
       }
@@ -199,7 +206,7 @@ export function ismctsSearch(
 
 /** Mossa scelta: la più visitata ("robust child"). */
 export function ismctsMove(obs: Observation, rng: Rng, options: Partial<IsmctsOptions> = {}): Move {
-  const legal = legalMovesObs(obs);
+  const legal = rootSearchMoves(obs);
   if (legal.length === 1) return legal[0];
   return ismctsSearch(obs, rng, options)[0].move;
 }

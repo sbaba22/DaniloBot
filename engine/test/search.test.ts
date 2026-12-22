@@ -91,6 +91,30 @@ describe('ISMCTS', () => {
     expect(move).toEqual({ type: 'play', card: c('AD'), aceHigh: false });
   });
 
+  it("con l'asso e un'altra carta tengo l'asso per ultimo", () => {
+    // Ho dichiarato 1 con AD + 7S: giocando prima il 7S la presa è garantita
+    // (se prende, asso basso; se no, asso alto). Giocare prima l'asso è un rischio.
+    const s = setup(
+      [
+        ['AD', '7S'],
+        ['3C', '4S'],
+        ['6C', '2B'],
+        ['RC', '5B'],
+      ],
+      [1, 0, 0, 0],
+    );
+    const stats = ismctsSearch(observe(s, 0), mulberry32(17), { iterations: 3000 });
+    expect(stats[0].move).toEqual({ type: 'play', card: c('7S'), aceHigh: false });
+    expect(stats[0].expectedLivesLost).toBe(0);
+  });
+
+  it("con l'asso come ultima carta scelgo sempre alto o basso nel modo giusto", () => {
+    const s = setup([['AD'], ['RD'], ['RC']], [0, 1, 0]);
+    s.cardsPerPlayer = 2; // non è il round da 1 carta: l'asso è l'ultima carta rimasta
+    const stats = ismctsSearch(observe(s, 0), mulberry32(18), { iterations: 200 });
+    expect(stats.map((x) => x.move)).toEqual([{ type: 'play', card: c('AD'), aceHigh: false }]);
+  });
+
   it('restituisce statistiche per ogni mossa legale', () => {
     const s = newGame(4, mulberry32(14));
     const obs = observe(s, s.toMove);

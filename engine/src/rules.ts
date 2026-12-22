@@ -183,6 +183,26 @@ export function legalPlays(hand: readonly Card[]): Move[] {
   return out;
 }
 
+/**
+ * Se l'Asso di Denari è l'ultima carta in mano, alto o basso non è una vera
+ * scelta: alto se mi manca almeno una presa, basso altrimenti (l'altra opzione
+ * fa solo perdere una vita in più). La ricerca considera solo quella buona:
+ * esplorare la mossa sbagliata abbasserebbe il valore stimato della linea che
+ * tiene l'asso per ultimo, facendo preferire di giocarlo subito.
+ */
+export function pruneLastAce(moves: Move[], handSize: number, need: number): Move[] {
+  if (handSize !== 1 || moves.length !== 2) return moves;
+  return moves.filter((m) => m.type === 'play' && m.aceHigh === need > 0);
+}
+
+/** Mosse legali senza quelle chiaramente sbagliate (vedi pruneLastAce): per la ricerca. */
+export function searchMoves(state: GameState): Move[] {
+  const moves = legalMoves(state);
+  if (state.phase !== 'play') return moves;
+  const p = state.toMove;
+  return pruneLastAce(moves, state.hands[p].length, (state.declarations[p] ?? 0) - state.tricksWon[p]);
+}
+
 export function legalMoves(state: GameState): Move[] {
   if (state.phase === 'declare') {
     return legalDeclarations(state).map((n) => ({ type: 'declare', n }));
