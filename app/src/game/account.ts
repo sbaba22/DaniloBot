@@ -30,7 +30,7 @@ class ApiError extends Error {
   }
 }
 
-async function api<T>(path: string, body?: object): Promise<T> {
+export async function api<T>(path: string, body?: object): Promise<T> {
   const session = loadAccount()?.session;
   let res: Response;
   let data: unknown;

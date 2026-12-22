@@ -4,6 +4,7 @@ import { loadAccount } from './game/account';
 import { BOT_LEVELS, BotLevel } from './game/engineClient';
 import { LocalGameConfig } from './game/useLocalGame';
 import { Account } from './screens/Account';
+import { Championships } from './screens/Championships';
 import { DeckSettings } from './screens/DeckSettings';
 import { Leaderboard } from './screens/Leaderboard';
 import { LocalGame } from './screens/LocalGame';
@@ -15,7 +16,8 @@ type Screen =
   | { name: 'setup' }
   | { name: 'game'; config: LocalGameConfig; key: number }
   | { name: 'multiplayer'; code?: string }
-  | { name: 'account'; returnCode?: string }
+  | { name: 'account'; returnCode?: string; returnTo?: Screen }
+  | { name: 'championships'; code?: string }
   | { name: 'leaderboard' }
   | { name: 'deck' }
   | { name: 'records' };
@@ -37,10 +39,17 @@ export default function App() {
   // Se c'era una partita multiplayer in corso, si rientra direttamente.
   const [screen, setScreen] = useState<Screen>(() => {
     // Link di invito (?stanza=CODICE) o partita multiplayer in corso: si va al multiplayer.
-    const code = new URLSearchParams(location.search).get('stanza');
+    const params = new URLSearchParams(location.search);
+    const code = params.get('stanza');
     if (code) {
       history.replaceState(null, '', '/');
       return { name: 'multiplayer', code };
+    }
+    // Link di un campionato (?campionato=CODICE)
+    const champ = params.get('campionato');
+    if (champ) {
+      history.replaceState(null, '', '/');
+      return { name: 'championships', code: champ };
     }
     return localStorage.getItem(SESSION_KEY) ? { name: 'multiplayer' } : { name: 'home' };
   });
@@ -70,13 +79,24 @@ export default function App() {
       {screen.name === 'account' && (
         <Account
           onBack={() =>
-            screen.returnCode === undefined ? home() : setScreen({ name: 'multiplayer', code: screen.returnCode })
+            screen.returnTo
+              ? setScreen(screen.returnTo)
+              : screen.returnCode === undefined
+                ? home()
+                : setScreen({ name: 'multiplayer', code: screen.returnCode })
           }
         />
       )}
       {screen.name === 'leaderboard' && <Leaderboard onBack={home} />}
       {screen.name === 'records' && <Records onBack={home} />}
       {screen.name === 'deck' && <DeckSettings onBack={home} />}
+      {screen.name === 'championships' && (
+        <Championships
+          onBack={home}
+          initialCode={screen.code}
+          onAccount={() => setScreen({ name: 'account', returnTo: { name: 'championships', code: screen.code } })}
+        />
+      )}
     </div>
   );
 }
@@ -101,6 +121,9 @@ function Home({ go }: { go: (s: Screen) => void }) {
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'leaderboard' })}>
           Classifica
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'championships' })}>
+          Campionati
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'records' })}>
           Storico partite

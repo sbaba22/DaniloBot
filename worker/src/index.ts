@@ -15,6 +15,10 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   ACCOUNT_PATHS,
   AccountService,
+  AccountStore,
+  ChampionshipService,
+  handleChampionshipRequest,
+  isChampionshipsPath,
   ClientMessage,
   EloChange,
   GameRecord,
@@ -68,7 +72,7 @@ export default {
       return json(await env.RECORDS.getByName('global').listFor(account.username));
     }
 
-    if (ACCOUNT_PATHS.has(url.pathname)) return env.ACCOUNTS.getByName('global').fetch(request);
+    if (ACCOUNT_PATHS.has(url.pathname) || isChampionshipsPath(url.pathname)) return env.ACCOUNTS.getByName('global').fetch(request);
 
     if (url.pathname === '/ws') {
       const code = (url.searchParams.get('room') ?? '').toUpperCase().trim();
@@ -224,16 +228,22 @@ export class Records extends DurableObject<Env> {
 }
 
 export class Accounts extends DurableObject<Env> {
-  private readonly service = new AccountService({
+  private readonly store: AccountStore = {
     get: (key) => this.ctx.storage.get(key),
     putAll: (entries) => this.ctx.storage.put(entries),
     delete: async (key) => {
       await this.ctx.storage.delete(key);
     },
     list: async <T>(prefix: string) => [...(await this.ctx.storage.list<T>({ prefix })).values()],
-  });
+  };
+  private readonly service = new AccountService(this.store);
+  /** I campionati stanno qui perché servono gli account (accesso e nomi). */
+  private readonly champs = new ChampionshipService(this.store);
 
   fetch(request: Request): Promise<Response> {
+    if (isChampionshipsPath(new URL(request.url).pathname)) {
+      return handleChampionshipRequest(this.champs, this.service, request);
+    }
     return handleAccountRequest(this.service, request, this.env.ADMIN_SECRET);
   }
 

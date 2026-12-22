@@ -17,6 +17,9 @@ import {
   ACCOUNT_PATHS,
   AccountService,
   AccountStore,
+  ChampionshipService,
+  handleChampionshipRequest,
+  isChampionshipsPath,
   ClientMessage,
   GameRecord,
   ROOM_TIMING,
@@ -90,7 +93,9 @@ function fileStore(path: string): AccountStore {
   };
 }
 
-const accounts = new AccountService(fileStore(ACCOUNTS_FILE));
+const accountStore = fileStore(ACCOUNTS_FILE);
+const accounts = new AccountService(accountStore);
+const champs = new ChampionshipService(accountStore);
 
 async function accountApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const chunks: Buffer[] = [];
@@ -104,15 +109,14 @@ async function accountApi(req: IncomingMessage, res: ServerResponse, url: URL): 
     chunks.push(chunk);
   }
   const method = req.method ?? 'GET';
-  const reply = await handleAccountRequest(
-    accounts,
-    new Request(url, {
-      method,
-      headers: { authorization: req.headers.authorization ?? '' },
-      body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks).toString('utf8'),
-    }),
-    process.env.ADMIN_SECRET,
-  );
+  const request = new Request(url, {
+    method,
+    headers: { authorization: req.headers.authorization ?? '' },
+    body: method === 'GET' || method === 'HEAD' ? undefined : Buffer.concat(chunks).toString('utf8'),
+  });
+  const reply = isChampionshipsPath(url.pathname)
+    ? await handleChampionshipRequest(champs, accounts, request)
+    : await handleAccountRequest(accounts, request, process.env.ADMIN_SECRET);
   res.writeHead(reply.status, Object.fromEntries(reply.headers));
   res.end(await reply.text());
 }
@@ -172,7 +176,7 @@ function freeCode(): string {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (ACCOUNT_PATHS.has(url.pathname)) {
+  if (ACCOUNT_PATHS.has(url.pathname) || isChampionshipsPath(url.pathname)) {
     accountApi(req, res, url).catch((e) => {
       console.error('Errore account:', e);
       if (!res.headersSent) res.writeHead(500);

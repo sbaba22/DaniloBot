@@ -97,6 +97,19 @@ npx wrangler secret put ADMIN_SECRET     # una volta sola, da worker/: scegli un
 ADMIN_SECRET=... npm run reset-password -- https://danilobot.<...>.workers.dev nomeutente
 ```
 
+### Classifica e campionati
+
+I punti non si aggiornano partita per partita come nell'Elo classico: a ogni
+partita classificata si ricalcolano da tutto lo storico (modello di
+Bradley-Terry sulla scala dell'Elo, con una stima di partenza "tutti a 1000").
+Così l'ordine delle partite non conta e chi ha giocato poco si sposta poco;
+il "±" mostra quanto il punteggio è ancora incerto (`engine/src/elo.ts`).
+
+I campionati raccolgono partite giocate dal vivo, inserite a mano (giocatori,
+ordine di arrivo, data): chi partecipa con un account può aggiungerle e
+correggerle, anche per amici senza account. Contano solo nella classifica del
+loro campionato (`engine/src/championships.ts`).
+
 ### Storico partite
 
 Ogni dispositivo tiene le partite giocate da lì (contro i bot e multiplayer).
@@ -148,7 +161,6 @@ Il finale esatto è spento di default: nelle prove non migliorava il gioco.
 
 ## Prossimi passi
 
-- Campionati e classifiche dal registro delle partite
 - Modello degli avversari più realistico, dai dati delle partite vere
 
 This project was made for fun. Not much fun was had making it.
