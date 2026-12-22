@@ -7,6 +7,16 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // Le immagini dei mazzi non sono nel precache: si scaricano solo per il mazzo scelto.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/decks/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'decks', expiration: { maxEntries: 200 } },
+          },
+        ],
+      },
       manifest: {
         name: 'DaniloBot',
         short_name: 'DaniloBot',

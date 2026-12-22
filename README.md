@@ -6,6 +6,10 @@ App per giocare a "Denari, coppe, spade, bastoni" (detto anche "Danilo corre sen
 - in multiplayer con gli amici, in stanze con codice, link o QR code;
 - in partite classificate, con account e punteggio Elo.
 
+Le carte si possono mostrare in stile minimal oppure come napoletane o
+piacentine (immagini di pubblico dominio da Wikimedia Commons, vedi
+`app/public/decks/CREDITS.md`).
+
 ## Struttura
 
 ```

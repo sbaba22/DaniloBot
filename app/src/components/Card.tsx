@@ -1,4 +1,5 @@
 import { ACE_OF_COINS, rankOf, suitOf } from '@danilobot/engine';
+import { DeckId, deckImage, useDeck } from '../game/deck';
 
 const RANK_LABELS = ['A', '2', '3', '4', '5', '6', '7', 'F', 'C', 'R'];
 const SUIT_COLORS = ['#3d7a3d', '#2c5f9e', '#c0392b', '#b8860b'];
@@ -48,16 +49,34 @@ interface CardProps {
   disabled?: boolean;
   highlight?: boolean;
   label?: string;
+  /** Mazzo da usare al posto di quello scelto (per le anteprime). */
+  deck?: DeckId;
 }
 
-export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight, label }: CardProps) {
-  const cls = `card card-${size}${card === null ? ' card-back' : ''}${onClick && !disabled ? ' card-clickable' : ''}${
-    highlight ? ' card-highlight' : ''
-  }${disabled ? ' card-disabled' : ''}`;
+export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight, label, deck: deckProp }: CardProps) {
+  const chosenDeck = useDeck();
+  const deck = deckProp ?? chosenDeck;
+  const image = card !== null && deck !== 'minimal';
+  const cls = `card card-${size}${card === null ? ' card-back' : ''}${image ? ' card-image' : ''}${
+    onClick && !disabled ? ' card-clickable' : ''
+  }${highlight ? ' card-highlight' : ''}${disabled ? ' card-disabled' : ''}`;
+
+  const aceTag = card === ACE_OF_COINS && aceHigh !== undefined && (
+    <span className={`card-ace-tag ${aceHigh ? 'high' : 'low'}`}>{aceHigh ? 'ALTO' : 'BASSO'}</span>
+  );
 
   const content =
     card === null ? (
       <div className="card-back-pattern" />
+    ) : deck !== 'minimal' ? (
+      <>
+        <img className="card-img" src={deckImage(deck, card)} alt="" draggable={false} />
+        {/* Indice d'angolo: le carte regionali non ce l'hanno, ma in piccolo serve. */}
+        <span className="card-index" style={{ color: SUIT_COLORS[suitOf(card)] }}>
+          {RANK_LABELS[rankOf(card)]}
+        </span>
+        {aceTag}
+      </>
     ) : (
       <>
         <span className="card-rank" style={{ color: SUIT_COLORS[suitOf(card)] }}>
@@ -66,9 +85,7 @@ export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight,
         <span className="card-suit">
           <SuitIcon suit={suitOf(card)} size={size === 'sm' ? 18 : size === 'md' ? 28 : 40} />
         </span>
-        {card === ACE_OF_COINS && aceHigh !== undefined && (
-          <span className={`card-ace-tag ${aceHigh ? 'high' : 'low'}`}>{aceHigh ? 'ALTO' : 'BASSO'}</span>
-        )}
+        {aceTag}
       </>
     );
 

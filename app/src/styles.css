@@ -207,6 +207,39 @@ button.link.danger {
 .card-sm .card-suit {
   margin-top: 8px;
 }
+.card-image {
+  background: #fff;
+  overflow: hidden;
+}
+.card-img {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+.card-index {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  min-width: 14px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  font-weight: 800;
+  font-size: 0.8rem;
+  line-height: 1;
+  text-align: center;
+}
+.card-sm .card-index {
+  font-size: 0.7rem;
+  min-width: 11px;
+}
+.card-lg .card-index {
+  font-size: 0.95rem;
+}
 .card-back {
   background: #7a1f2b;
   border-color: #5c1620;
@@ -548,6 +581,33 @@ button.card:disabled {
 }
 .hint-value {
   color: var(--muted);
+}
+
+.deck-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deck-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+}
+.deck-option.active {
+  border-color: var(--accent);
+  background: rgba(242, 193, 78, 0.12);
+}
+.deck-option-title {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+.deck-preview {
+  display: flex;
+  gap: 6px;
 }
 
 /* ---------- Modali ---------- */

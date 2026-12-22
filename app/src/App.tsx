@@ -4,6 +4,7 @@ import { loadAccount } from './game/account';
 import { BOT_LEVELS, BotLevel } from './game/engineClient';
 import { LocalGameConfig } from './game/useLocalGame';
 import { Account } from './screens/Account';
+import { DeckSettings } from './screens/DeckSettings';
 import { Leaderboard } from './screens/Leaderboard';
 import { LocalGame } from './screens/LocalGame';
 import { Multiplayer } from './screens/Multiplayer';
@@ -16,6 +17,7 @@ type Screen =
   | { name: 'multiplayer'; code?: string }
   | { name: 'account'; returnCode?: string }
   | { name: 'leaderboard' }
+  | { name: 'deck' }
   | { name: 'records' };
 
 const SETTINGS_KEY = 'danilobot.settings.v1';
@@ -74,6 +76,7 @@ export default function App() {
       )}
       {screen.name === 'leaderboard' && <Leaderboard onBack={home} />}
       {screen.name === 'records' && <Records onBack={home} />}
+      {screen.name === 'deck' && <DeckSettings onBack={home} />}
     </div>
   );
 }
@@ -101,6 +104,9 @@ function Home({ go }: { go: (s: Screen) => void }) {
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'records' })}>
           Storico partite
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'deck' })}>
+          Mazzo di carte
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'account' })}>
           {account ? `Account: ${account.username}` : 'Accedi o registrati'}
