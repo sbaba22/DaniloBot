@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AccountService, AccountStore } from '../src/accounts';
 import { ChampionshipService, handleChampionshipRequest } from '../src/championships';
+import { accountPlacings, finishingOrder, newRecord, roundRecord } from '../src/records';
+import { mulberry32 } from '../src/rng';
+import { applyMove, legalMoves, newGame, nextRound } from '../src/rules';
 
-function setup() {
+async function setup(...users: string[]) {
   const data = new Map<string, unknown>();
   const store: AccountStore = {
     get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
@@ -10,20 +13,26 @@ function setup() {
     delete: async (k) => void data.delete(k),
     list: async <T>(p: string) => [...data].filter(([k]) => k.startsWith(p)).map(([, v]) => structuredClone(v) as T),
   };
-  return { accounts: new AccountService(store), champs: new ChampionshipService(store) };
+  const accounts = new AccountService(store);
+  const sessions: Record<string, string> = {};
+  for (const u of users) sessions[u] = (await accounts.register(u, 'password1')).session;
+  return { accounts, champs: new ChampionshipService(store), sessions };
 }
 
 const me = (username: string) => ({ username, elo: 1000, sd: 120, games: 0, wins: 0 });
 
 describe('campionati', () => {
-  it('crea, aggiunge giocatori senza account e partite, e calcola la classifica', async () => {
-    const { champs } = setup();
-    const anna = me('anna');
+  it('crea, aggiunge giocatori per nome utente e partite, e calcola la classifica', async () => {
+    const { champs } = await setup('Anna', 'Pino', 'Nonna');
+    const anna = me('Anna');
     let c = await champs.create(anna, '  Natale  2026 ');
     expect(c.name).toBe('Natale 2026');
     expect(c.code).toMatch(/^[A-Z0-9]{6}$/);
-    c = (await champs.act(anna, c.code, { action: 'addMember', name: 'Zio Pino' }))!;
-    c = (await champs.act(anna, c.code, { action: 'addMember', name: 'Nonna' }))!;
+    c = (await champs.act(anna, c.code, { action: 'addMember', username: 'pino' }))!;
+    c = (await champs.act(anna, c.code, { action: 'addMember', username: 'Nonna' }))!;
+    expect(c.members.map((m) => m.name)).toEqual(['Anna', 'Pino', 'Nonna']);
+    await expect(champs.act(anna, c.code, { action: 'addMember', username: 'PINO' })).rejects.toThrow('già nel');
+    await expect(champs.act(anna, c.code, { action: 'addMember', username: 'Zio' })).rejects.toThrow('Nessun account');
     const [a, pino, nonna] = c.members.map((m) => m.id);
     for (let i = 0; i < 3; i++) {
       c = (await champs.act(anna, c.code, {
@@ -42,16 +51,16 @@ describe('campionati', () => {
       { member: nonna, place: 2 },
       { member: a, place: 2 },
     ]);
-    expect(c.games[0].addedBy).toBe('anna');
-    expect(c.standings[0]).toMatchObject({ name: 'Zio Pino', games: 3, wins: 3, provisional: true });
+    expect(c.games[0].addedBy).toBe('Anna');
+    expect(c.standings[0]).toMatchObject({ name: 'Pino', games: 3, wins: 3, provisional: true });
     expect(c.standings[0].rating).toBeGreaterThan(1000);
   });
 
   it('correggere, cancellare e rinominare; i dati sbagliati vengono rifiutati', async () => {
-    const { champs } = setup();
-    const anna = me('anna');
+    const { champs } = await setup('Anna', 'Bruno');
+    const anna = me('Anna');
     let c = await champs.create(anna, 'Prova');
-    c = (await champs.act(anna, c.code, { action: 'addMember', name: 'Bruno' }))!;
+    c = (await champs.act(anna, c.code, { action: 'addMember', username: 'Bruno' }))!;
     const [a, b] = c.members.map((m) => m.id);
     const bad = (body: Record<string, unknown>) => champs.act(anna, c.code, body);
     await expect(bad({ action: 'addGame', playedAt: '2026-13-45', places: [] })).rejects.toThrow('Data');
@@ -80,10 +89,9 @@ describe('campionati', () => {
       ],
       note: 'vinceva Bruno',
     }))!;
-    expect(c.games[0]).toMatchObject({ playedAt: '2026-12-02', editedBy: 'anna', note: 'vinceva Bruno' });
+    expect(c.games[0]).toMatchObject({ playedAt: '2026-12-02', editedBy: 'Anna', note: 'vinceva Bruno' });
     expect(c.standings[0].name).toBe('Bruno');
     await expect(bad({ action: 'removeMember', member: b })).rejects.toThrow('partite');
-    c = (await champs.act(anna, c.code, { action: 'editMember', member: b, name: 'Bruno B.' }))!;
     c = (await champs.act(anna, c.code, { action: 'removeGame', game: g }))!;
     c = (await champs.act(anna, c.code, { action: 'removeMember', member: b }))!;
     c = (await champs.act(anna, c.code, { action: 'rename', name: 'Prova 2' }))!;
@@ -91,25 +99,45 @@ describe('campionati', () => {
     expect(c.name).toBe('Prova 2');
   });
 
-  it('si entra col codice, anche prendendo il posto di un nome; solo chi crea elimina', async () => {
-    const { champs } = setup();
-    const anna = me('anna');
-    const bruno = me('bruno');
+  it('si entra col codice; solo chi crea elimina', async () => {
+    const { champs } = await setup('Anna', 'Bruno');
+    const anna = me('Anna');
+    const bruno = me('Bruno');
     let c = await champs.create(anna, 'Prova');
-    c = (await champs.act(anna, c.code, { action: 'addMember', name: 'Bruno' }))!;
     await expect(champs.act(bruno, c.code, { action: 'rename', name: 'x' })).rejects.toThrow('Entra');
-    c = (await champs.act(bruno, c.code.toLowerCase(), { action: 'join', member: c.members[1].id }))!;
-    expect(c.members[1]).toMatchObject({ name: 'Bruno', account: 'bruno' });
-    expect(await champs.mine(bruno)).toEqual([{ code: c.code, name: 'Prova', owner: 'anna', members: 2, games: 0 }]);
+    c = (await champs.act(bruno, c.code.toLowerCase(), { action: 'join' }))!;
+    c = (await champs.act(bruno, c.code, { action: 'join' }))!;
+    expect(c.members.map((m) => m.account)).toEqual(['Anna', 'Bruno']);
+    expect(await champs.mine(bruno)).toEqual([{ code: c.code, name: 'Prova', owner: 'Anna', members: 2, games: 0 }]);
     await expect(champs.act(bruno, c.code, { action: 'delete' })).rejects.toThrow('Solo chi');
     expect(await champs.act(anna, c.code, { action: 'delete' })).toBeNull();
     await expect(champs.get(c.code)).rejects.toThrow('non trovato');
   });
 
+  it('importa una partita giocata nell’app, una volta sola, aggiungendo chi manca', async () => {
+    const { champs } = await setup('Anna', 'Bruno', 'Carla');
+    const anna = me('Anna');
+    let c = await champs.create(anna, 'Prova');
+    const game = {
+      action: 'addAppGame' as const,
+      recordId: 'rec-1',
+      playedAt: '2026-12-20',
+      placings: [
+        { account: 'carla', place: 1 },
+        { account: 'Anna', place: 2 },
+        { account: 'Bruno', place: 2 },
+      ],
+    };
+    c = (await champs.act(anna, c.code, game))!;
+    expect(c.members.map((m) => m.name)).toEqual(['Anna', 'Carla', 'Bruno']);
+    expect(c.games[0]).toMatchObject({ fromApp: 'rec-1', playedAt: '2026-12-20' });
+    expect(c.standings[0].name).toBe('Carla');
+    await expect(champs.act(anna, c.code, game)).rejects.toThrow('già nel campionato');
+  });
+
   it('API: serve l’accesso', async () => {
-    const { accounts, champs } = setup();
-    const { session } = await accounts.register('Anna', 'password1');
-    const call = (path: string, body?: object, auth = session) =>
+    const { accounts, champs, sessions } = await setup('Anna');
+    const call = (path: string, body?: object, auth = sessions.Anna) =>
       handleChampionshipRequest(
         champs,
         accounts,
@@ -120,12 +148,62 @@ describe('campionati', () => {
         }),
       );
     expect((await call('/api/championships', undefined, 'nope')).status).toBe(401);
-    const created = await (await call('/api/championships', { name: 'Online' })).json();
+    const created = (await (await call('/api/championships', { name: 'Online' })).json()) as { owner: string; code: string };
     expect(created.owner).toBe('Anna');
-    const list = await (await call('/api/championships')).json();
-    expect(list).toHaveLength(1);
-    const one = await call(`/api/championships/${created.code}`);
-    expect((await one.json()).standings).toHaveLength(1);
+    expect(await (await call('/api/championships')).json()).toHaveLength(1);
+    const one = (await (await call(`/api/championships/${created.code}`)).json()) as { standings: unknown[] };
+    expect(one.standings).toHaveLength(1);
     expect((await call('/api/championships/NOPE00')).status).toBe(404);
+  });
+});
+
+describe('ordine di arrivo dalle partite dell’app', () => {
+  it('ricostruisce chi è uscito per primo, con il vincitore in testa', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rng = mulberry32(seed);
+      const n = 3 + (seed % 4);
+      const s = newGame(n, rng);
+      const rec = newRecord('multiplayer', Array.from({ length: n }, (_, p) => ({ name: `p${p}`, kind: 'human' as const, account: `u${p}` })));
+      let hands = s.hands.map((h) => h.slice());
+      const outRound = new Array<number>(n).fill(Infinity);
+      while (s.phase !== 'gameOver') {
+        if (s.phase === 'roundOver') {
+          nextRound(s, rng);
+          hands = s.hands.map((h) => h.slice());
+        }
+        const moves = legalMoves(s);
+        applyMove(s, moves[Math.floor(rng() * moves.length)]);
+        const phase: string = s.phase;
+        if (phase === 'roundOver' || phase === 'gameOver') {
+          rec.rounds.push(roundRecord(s, hands));
+          s.alive.forEach((a, p) => !a && outRound[p] === Infinity && (outRound[p] = s.roundIndex));
+        }
+      }
+      rec.winner = s.winner;
+      const order = finishingOrder(rec)!;
+      expect(order[0]).toEqual([s.winner]);
+      expect(order.flat().sort()).toEqual([...Array(n).keys()]);
+      // Chi è uscito prima è più in basso in classifica.
+      const pos = (p: number) => order.findIndex((g) => g.includes(p));
+      for (let p = 0; p < n; p++) for (let q = 0; q < n; q++) {
+        if (outRound[p] < outRound[q]) expect(pos(p)).toBeGreaterThan(pos(q));
+      }
+    }
+  });
+
+  it('tiene solo chi ha un account; partita non finita = niente', () => {
+    const rec = newRecord('multiplayer', [
+      { name: 'Anna', kind: 'human', account: 'Anna' },
+      { name: 'Bot 1', kind: 'bot' },
+      { name: 'Ospite', kind: 'human' },
+    ]);
+    rec.rounds = [
+      { roundIndex: 0, cardsPerPlayer: 6, dealer: 0, hands: [], declarations: [], tricksWon: [], livesLost: [3, 0, 0] },
+      { roundIndex: 1, cardsPerPlayer: 5, dealer: 1, hands: [], declarations: [], tricksWon: [], livesLost: [0, 3, 1] },
+    ];
+    expect(accountPlacings(rec)).toBeNull();
+    rec.winner = 2;
+    expect(finishingOrder(rec)).toEqual([[2], [1], [0]]);
+    expect(accountPlacings(rec)).toEqual([{ account: 'Anna', place: 1 }]);
   });
 });

@@ -901,3 +901,6 @@ button.link.inline {
   border-color: var(--danger);
   background: none;
 }
+.row .grow {
+  flex: 1;
+}

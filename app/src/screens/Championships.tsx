@@ -1,11 +1,14 @@
 import { FormEvent, useEffect, useState } from 'react';
-import type { ChampAction, ChampGame, ChampSummary, ChampionshipView } from '@danilobot/engine';
-import { loadAccount } from '../game/account';
+import { accountPlacings } from '@danilobot/engine';
+import type { ChampAction, ChampGame, ChampSummary, ChampionshipView, GameRecord } from '@danilobot/engine';
+import { fetchMyRecords, loadAccount } from '../game/account';
+import { loadRecords } from '../game/records';
 import {
   champAction,
   createChampionship,
   fetchChampionship,
   fetchMyChampionships,
+  localDate,
   today,
 } from '../game/championships';
 
@@ -35,8 +38,8 @@ export function Championships({
         <h2>Campionati</h2>
       </header>
       <p className="muted">
-        Classifiche tra amici con le partite giocate dal vivo: si inseriscono a mano chi ha giocato e l'ordine di arrivo.
-        Contano solo nel loro campionato, non nella classifica generale.
+        Classifiche tra amici: si inseriscono a mano le partite giocate dal vivo (chi ha giocato e l'ordine di arrivo)
+        oppure si scelgono quelle giocate nell'app. Contano solo nel loro campionato, non nella classifica generale.
       </p>
       {account ? (
         <ChampList onOpen={setOpen} />
@@ -141,7 +144,7 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
   const [c, setC] = useState<ChampionshipView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('classifica');
-  const [editing, setEditing] = useState<ChampGame | 'new' | null>(null);
+  const [editing, setEditing] = useState<ChampGame | 'new' | 'app' | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -186,7 +189,29 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
   const member = c.members.find((m) => m.account === me);
   const nameOf = (id: string) => c.members.find((m) => m.id === id)?.name ?? '?';
 
-  if (editing && member) {
+  if (editing === 'app' && member) {
+    return (
+      <div className="page">
+        {header}
+        {error && <p className="form-error">{error}</p>}
+        <AppGamePicker
+          champ={c}
+          busy={busy}
+          onPick={async (record, placings) => {
+            const ok = await run({
+              action: 'addAppGame',
+              recordId: record.id,
+              playedAt: localDate(record.startedAt),
+              placings,
+            });
+            if (ok) setEditing(null);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (editing && editing !== 'app' && member) {
     return (
       <div className="page">
         {header}
@@ -195,7 +220,7 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
           champ={c}
           game={editing === 'new' ? null : editing}
           busy={busy}
-          onAddMember={(name) => run({ action: 'addMember', name })}
+          onAddMember={(username) => run({ action: 'addMember', username })}
           onSave={async (playedAt, places, note) => {
             const ok = await run(
               editing === 'new'
@@ -223,7 +248,15 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
       {header}
       {error && <p className="form-error">{error}</p>}
 
-      {!member && <JoinPanel champ={c} busy={busy} onJoin={(m) => run({ action: 'join', member: m })} />}
+      {!member && (
+        <div className="panel">
+          <h3>Entra nel campionato</h3>
+          <p className="muted">Così compari in classifica e puoi aggiungere e correggere le partite.</p>
+          <button type="button" className="primary" disabled={busy} onClick={() => void run({ action: 'join' })}>
+            Entra
+          </button>
+        </div>
+      )}
 
       <div className="segmented tabs">
         {(['classifica', 'partite', 'giocatori', 'impostazioni'] as Tab[]).map((t) => (
@@ -279,9 +312,14 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
       {tab === 'partite' && (
         <>
           {member && (
-            <button type="button" className="primary" onClick={() => setEditing('new')}>
-              + Aggiungi partita
-            </button>
+            <div className="row">
+              <button type="button" className="primary grow" onClick={() => setEditing('app')}>
+                + Partita giocata nell'app
+              </button>
+              <button type="button" className="grow" onClick={() => setEditing('new')}>
+                + Partita dal vivo
+              </button>
+            </div>
           )}
           {c.games.length === 0 && <p className="muted">Nessuna partita ancora.</p>}
           <ul className="records">
@@ -304,7 +342,7 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
                 </ol>
                 {g.note && <div>{g.note}</div>}
                 <small className="muted">
-                  inserita da {g.addedBy}
+                  {g.fromApp ? "giocata nell'app · " : ''}inserita da {g.addedBy}
                   {g.editedBy && ` · modificata da ${g.editedBy}`}
                 </small>
               </li>
@@ -322,39 +360,6 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
   );
 }
 
-function JoinPanel({
-  champ,
-  busy,
-  onJoin,
-}: {
-  champ: ChampionshipView;
-  busy: boolean;
-  onJoin: (member?: string) => void;
-}) {
-  const guests = champ.members.filter((m) => !m.account);
-  return (
-    <div className="panel">
-      <h3>Entra nel campionato</h3>
-      <p className="muted">Così puoi aggiungere e correggere le partite.</p>
-      {guests.length > 0 && (
-        <>
-          <span>Sei già in classifica con uno di questi nomi?</span>
-          <div className="chips">
-            {guests.map((m) => (
-              <button key={m.id} type="button" disabled={busy} onClick={() => onJoin(m.id)}>
-                Sono {m.name}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      <button type="button" className="primary" disabled={busy} onClick={() => onJoin()}>
-        {guests.length > 0 ? 'No, entra come nuovo giocatore' : 'Entra'}
-      </button>
-    </div>
-  );
-}
-
 function MembersTab({
   champ,
   canEdit,
@@ -366,7 +371,7 @@ function MembersTab({
   busy: boolean;
   run: (a: ChampAction) => Promise<boolean>;
 }) {
-  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const gamesOf = (id: string) => champ.games.filter((g) => g.places.some((p) => p.member === id)).length;
   return (
     <>
@@ -375,47 +380,17 @@ function MembersTab({
           <li key={m.id} className="member-row">
             <span className="member-name">
               {m.name}
-              <small className="muted">
-                {m.account ? ` · account ${m.account}` : ' · senza account'} · {gamesOf(m.id)} partite
-              </small>
+              <small className="muted"> · {gamesOf(m.id)} partite</small>
             </span>
-            {canEdit && (
-              <span className="member-actions">
-                <button
-                  type="button"
-                  className="link inline"
-                  disabled={busy}
-                  onClick={() => {
-                    const n = prompt('Nuovo nome', m.name);
-                    if (n && n.trim() !== m.name) void run({ action: 'editMember', member: m.id, name: n });
-                  }}
-                >
-                  Rinomina
-                </button>
-                {m.account && m.account !== champ.owner && (
-                  <button
-                    type="button"
-                    className="link inline"
-                    disabled={busy}
-                    onClick={() =>
-                      confirm(`Scollegare l'account ${m.account}? Le sue partite restano.`) &&
-                      void run({ action: 'editMember', member: m.id, unlink: true })
-                    }
-                  >
-                    Scollega
-                  </button>
-                )}
-                {gamesOf(m.id) === 0 && m.account !== champ.owner && (
-                  <button
-                    type="button"
-                    className="link inline danger"
-                    disabled={busy}
-                    onClick={() => confirm(`Togliere ${m.name}?`) && void run({ action: 'removeMember', member: m.id })}
-                  >
-                    Togli
-                  </button>
-                )}
-              </span>
+            {canEdit && gamesOf(m.id) === 0 && m.account !== champ.owner && (
+              <button
+                type="button"
+                className="link inline danger"
+                disabled={busy}
+                onClick={() => confirm(`Togliere ${m.name}?`) && void run({ action: 'removeMember', member: m.id })}
+              >
+                Togli
+              </button>
             )}
           </li>
         ))}
@@ -425,22 +400,22 @@ function MembersTab({
           className="panel"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await run({ action: 'addMember', name })) setName('');
+            if (await run({ action: 'addMember', username })) setUsername('');
           }}
         >
           <h3>Aggiungi un giocatore</h3>
-          <small className="muted">
-            Anche senza account: se poi se ne crea uno, entrando col codice potrà dire "sono io".
-          </small>
+          <small className="muted">Con il suo nome utente; oppure condividi il codice e entra da solo.</small>
           <div className="row">
             <input
               className="text-input"
-              value={name}
-              maxLength={40}
-              placeholder="Nome"
-              onChange={(e) => setName(e.target.value)}
+              value={username}
+              maxLength={16}
+              placeholder="Nome utente"
+              autoCapitalize="none"
+              autoCorrect="off"
+              onChange={(e) => setUsername(e.target.value)}
             />
-            <button type="submit" disabled={busy || !name.trim()}>
+            <button type="submit" disabled={busy || !username.trim()}>
               Aggiungi
             </button>
           </div>
@@ -582,8 +557,10 @@ function GameEditor({
           <input
             className="text-input"
             value={newName}
-            maxLength={40}
-            placeholder="Manca qualcuno? Aggiungilo"
+            maxLength={16}
+            placeholder="Manca qualcuno? Nome utente"
+            autoCapitalize="none"
+            autoCorrect="off"
             onChange={(e) => setNewName(e.target.value)}
           />
           <button
@@ -641,5 +618,69 @@ function GameEditor({
         </button>
       )}
     </form>
+  );
+}
+
+/** Scelta di una partita multiplayer finita, salvata qui o nell'account, da aggiungere al campionato. */
+function AppGamePicker({
+  champ,
+  busy,
+  onPick,
+}: {
+  champ: ChampionshipView;
+  busy: boolean;
+  onPick: (record: GameRecord, placings: { account: string; place: number }[]) => void;
+}) {
+  const [online, setOnline] = useState<GameRecord[] | null>(null);
+  useEffect(() => {
+    fetchMyRecords().then(setOnline, () => setOnline([]));
+  }, []);
+
+  const seen = new Set<string>();
+  const games = [...loadRecords(), ...(online ?? [])]
+    .filter((r) => !seen.has(r.id) && seen.add(r.id))
+    .filter((r) => r.mode === 'multiplayer' && !champ.games.some((g) => g.fromApp === r.id))
+    .map((r) => ({ r, placings: accountPlacings(r) }))
+    .filter((x): x is { r: GameRecord; placings: { account: string; place: number }[] } => (x.placings?.length ?? 0) >= 2)
+    .sort((a, b) => b.r.startedAt.localeCompare(a.r.startedAt));
+
+  return (
+    <>
+      <h3>Partita giocata nell'app</h3>
+      <small className="muted">
+        Le tue partite multiplayer finite. Contano i giocatori con un account (bot e ospiti restano fuori); chi non è
+        ancora nel campionato viene aggiunto. Dopo puoi correggerla come le altre.
+      </small>
+      {online === null && <p className="muted">Carico…</p>}
+      {online !== null && games.length === 0 && (
+        <p className="muted">Nessuna partita da aggiungere: servono partite multiplayer finite con almeno 2 account.</p>
+      )}
+      <ul className="records">
+        {games.map(({ r, placings }) => {
+          const left = r.players.length - placings.length;
+          return (
+            <li key={r.id}>
+              <div className="record-head">
+                <strong>
+                  {new Date(r.startedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
+                </strong>
+                <span className="muted">{r.tags.includes('classificata') ? 'classificata' : 'normale'}</span>
+              </div>
+              <ol className="placings">
+                {placings.map((p) => (
+                  <li key={p.account} className={p.place === 1 ? 'first' : ''}>
+                    <span className="place">{p.place}°</span> {p.account}
+                  </li>
+                ))}
+              </ol>
+              {left > 0 && <small className="muted">{left} senza account (esclusi)</small>}
+              <button type="button" className="primary" disabled={busy} onClick={() => onPick(r, placings)}>
+                Aggiungi al campionato
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

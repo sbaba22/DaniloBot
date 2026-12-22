@@ -106,9 +106,10 @@ Così l'ordine delle partite non conta e chi ha giocato poco si sposta poco;
 il "±" mostra quanto il punteggio è ancora incerto (`engine/src/elo.ts`).
 
 I campionati raccolgono partite giocate dal vivo, inserite a mano (giocatori,
-ordine di arrivo, data): chi partecipa con un account può aggiungerle e
-correggerle, anche per amici senza account. Contano solo nella classifica del
-loro campionato (`engine/src/championships.ts`).
+ordine di arrivo, data), e partite multiplayer giocate nell'app, scelte dallo
+storico (l'ordine di arrivo si ricava dai round). Tutti i partecipanti hanno
+un account; ognuno può aggiungere e correggere le partite. Contano solo nella
+classifica del loro campionato (`engine/src/championships.ts`).
 
 ### Storico partite
 

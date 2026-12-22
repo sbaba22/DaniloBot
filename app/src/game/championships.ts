@@ -10,7 +10,10 @@ export const fetchChampionship = (code: string) =>
 export const champAction = (code: string, action: ChampAction) =>
   api<ChampionshipView | null>(`/api/championships/${encodeURIComponent(code)}`, action);
 
-export const today = () => {
-  const d = new Date();
+export const today = () => localDate(new Date().toISOString());
+
+/** Giorno (AAAA-MM-GG) nel fuso orario del telefono. */
+export const localDate = (iso: string) => {
+  const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };

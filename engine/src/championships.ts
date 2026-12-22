@@ -1,14 +1,15 @@
 /**
  * Campionati personalizzati, con partite giocate dal vivo e inserite a mano.
  *
- * Tra amici, senza controlli contro gli abusi: chiunque partecipi con un
- * account può aggiungere, correggere o cancellare partite e giocatori, e ogni
- * partita mostra chi l'ha inserita e chi l'ha modificata per ultimo. Solo chi
- * ha creato il campionato può eliminarlo.
+ * Tra amici, senza controlli contro gli abusi: ogni partecipante può
+ * aggiungere, correggere o cancellare partite e giocatori, e ogni partita
+ * mostra chi l'ha inserita e chi l'ha modificata per ultimo. Solo chi ha
+ * creato il campionato può eliminarlo.
  *
- * I partecipanti possono essere account oppure semplici nomi (chi non ha un
- * account); un nome si può poi collegare a un account ("sono io").
- * Queste partite contano solo nella classifica del loro campionato.
+ * Tutti i partecipanti hanno un account (crearlo è semplice): si entra col
+ * codice, oppure si viene aggiunti per nome utente. Si possono importare anche
+ * le partite giocate nell'app. Queste partite contano solo nella classifica
+ * del loro campionato.
  */
 
 import type { AccountStore, PublicAccount } from './accounts';
@@ -17,8 +18,8 @@ import { PROVISIONAL_GAMES, computeRatings, sortRatings } from './elo';
 
 export interface ChampMember {
   id: string;
+  /** Nome mostrato: il nome utente. */
   name: string;
-  /** Account collegato, se c'è. */
   account?: string;
 }
 
@@ -29,6 +30,8 @@ export interface ChampGame {
   /** Piazzamenti (1 = primo; a pari merito lo stesso numero). */
   places: { member: string; place: number }[];
   note?: string;
+  /** Id del registro, se la partita è stata giocata nell'app. */
+  fromApp?: string;
   addedBy: string;
   addedAt: string;
   editedBy?: string;
@@ -67,12 +70,13 @@ export interface ChampSummary {
 }
 
 export type ChampAction =
-  | { action: 'join'; member?: string }
+  | { action: 'join' }
   | { action: 'rename'; name: string }
-  | { action: 'addMember'; name: string }
-  | { action: 'editMember'; member: string; name?: string; unlink?: boolean }
+  | { action: 'addMember'; username: string }
   | { action: 'removeMember'; member: string }
   | { action: 'addGame'; playedAt: string; places: { member: string; place: number }[]; note?: string }
+  /** Partita giocata nell'app: chi non è ancora nel campionato viene aggiunto. */
+  | { action: 'addAppGame'; recordId: string; playedAt: string; placings: { account: string; place: number }[] }
   | { action: 'editGame'; game: string; playedAt: string; places: { member: string; place: number }[]; note?: string }
   | { action: 'removeGame'; game: string }
   | { action: 'delete' };
@@ -212,33 +216,16 @@ export class ChampionshipService {
 
       switch (a.action) {
         case 'join': {
-          if (isMember) break;
-          if (a.member !== undefined) {
-            // "Sono io": collega a questo account un giocatore aggiunto solo col nome.
-            const m = member(a.member);
-            if (m.account) throw new AccountError('Quel giocatore è già collegato a un account');
-            m.account = me.username;
-          } else {
-            c.members.push({ id: randomId(8), name: me.username, account: me.username });
-          }
+          if (!isMember) c.members.push({ id: randomId(8), name: me.username, account: me.username });
           break;
         }
         case 'rename':
           c.name = cleanName(a.name, 'Nome del campionato');
           break;
         case 'addMember': {
-          const name = cleanName(a.name, 'Nome del giocatore');
-          if (c.members.length >= 60) throw new AccountError('Troppi giocatori');
-          c.members.push({ id: randomId(8), name });
-          break;
-        }
-        case 'editMember': {
-          const m = member(a.member);
-          if (a.name !== undefined) m.name = cleanName(a.name, 'Nome del giocatore');
-          if (a.unlink) {
-            if (m.account === c.owner) throw new AccountError("Chi ha creato il campionato non si può scollegare");
-            delete m.account;
-          }
+          const username = await this.username(a.username);
+          if (c.members.some((m) => m.account === username)) throw new AccountError(`${username} è già nel campionato`);
+          addAccount(c, username);
           break;
         }
         case 'removeMember': {
@@ -257,6 +244,28 @@ export class ChampionshipService {
             playedAt: cleanDate(a.playedAt),
             places: cleanPlaces(c, a.places),
             ...(cleanNote(a.note) && { note: cleanNote(a.note) }),
+            addedBy: me.username,
+            addedAt: now,
+          });
+          break;
+        }
+        case 'addAppGame': {
+          if (typeof a.recordId !== 'string' || !a.recordId || a.recordId.length > 64) {
+            throw new AccountError('Partita non valida');
+          }
+          if (c.games.some((g) => g.fromApp === a.recordId)) throw new AccountError('Questa partita è già nel campionato');
+          if (!Array.isArray(a.placings)) throw new AccountError('Piazzamenti mancanti');
+          const places: unknown[] = [];
+          for (const p of a.placings) {
+            const username = await this.username(p?.account);
+            const m = c.members.find((x) => x.account === username) ?? addAccount(c, username);
+            places.push({ member: m.id, place: p?.place });
+          }
+          c.games.push({
+            id: randomId(8),
+            playedAt: cleanDate(a.playedAt),
+            places: cleanPlaces(c, places),
+            fromApp: a.recordId,
             addedBy: me.username,
             addedAt: now,
           });
@@ -292,12 +301,27 @@ export class ChampionshipService {
     });
   }
 
+  /** Nome utente esistente, scritto come lo ha scelto il suo proprietario. */
+  private async username(value: unknown): Promise<string> {
+    const name = typeof value === 'string' ? value.trim() : '';
+    const account = name && name.length <= 16 ? await this.store.get<PublicAccount>(`account:${name.toLowerCase()}`) : undefined;
+    if (!account) throw new AccountError(`Nessun account con nome utente "${name}"`, 404);
+    return account.username;
+  }
+
   private async load(codeIn: unknown): Promise<Championship> {
     const code = typeof codeIn === 'string' ? codeIn.trim().toUpperCase() : '';
     const c = /^[A-Z0-9]{6}$/.test(code) ? await this.store.get<Championship>(champKey(code)) : undefined;
     if (!c) throw new AccountError('Campionato non trovato', 404);
     return c;
   }
+}
+
+function addAccount(c: Championship, username: string): ChampMember {
+  if (c.members.length >= 60) throw new AccountError('Troppi giocatori');
+  const m = { id: randomId(8), name: username, account: username };
+  c.members.push(m);
+  return m;
 }
 
 function view(c: Championship): ChampionshipView {
