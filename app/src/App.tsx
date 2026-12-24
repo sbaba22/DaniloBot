@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { RoomSettings } from '@danilobot/engine';
 import { SuitIcon } from './components/Card';
 import { loadAccount } from './game/account';
 import { BOT_LEVELS, BotLevel } from './game/engineClient';
+import { syncPush } from './game/push';
 import { LocalGameConfig } from './game/useLocalGame';
 import { Account } from './screens/Account';
 import { Championships } from './screens/Championships';
@@ -15,7 +17,7 @@ type Screen =
   | { name: 'home' }
   | { name: 'setup' }
   | { name: 'game'; config: LocalGameConfig; key: number }
-  | { name: 'multiplayer'; code?: string }
+  | { name: 'multiplayer'; code?: string; autoJoin?: boolean; championship?: RoomSettings['championship'] }
   | { name: 'account'; returnCode?: string; returnTo?: Screen }
   | { name: 'championships'; code?: string }
   | { name: 'leaderboard' }
@@ -43,7 +45,8 @@ export default function App() {
     const code = params.get('stanza');
     if (code) {
       history.replaceState(null, '', '/');
-      return { name: 'multiplayer', code };
+      // Da una notifica (&entra=1) si entra subito, senza passare dalla schermata del codice.
+      return { name: 'multiplayer', code, autoJoin: params.has('entra') };
     }
     // Link di un campionato (?campionato=CODICE)
     const champ = params.get('campionato');
@@ -54,6 +57,9 @@ export default function App() {
     return localStorage.getItem(SESSION_KEY) ? { name: 'multiplayer' } : { name: 'home' };
   });
   const home = () => setScreen({ name: 'home' });
+  useEffect(() => {
+    syncPush().catch(() => undefined);
+  }, []);
 
   return (
     <div className="app">
@@ -71,8 +77,12 @@ export default function App() {
       )}
       {screen.name === 'multiplayer' && (
         <Multiplayer
-          onExit={home}
+          onExit={() =>
+            screen.championship ? setScreen({ name: 'championships', code: screen.championship.code }) : home()
+          }
           initialCode={screen.code}
+          championship={screen.championship}
+          autoJoin={screen.autoJoin}
           onAccount={(returnCode) => setScreen({ name: 'account', returnCode })}
         />
       )}
@@ -94,6 +104,7 @@ export default function App() {
         <Championships
           onBack={home}
           initialCode={screen.code}
+          onPlay={(championship) => setScreen({ name: 'multiplayer', championship })}
           onAccount={() => setScreen({ name: 'account', returnTo: { name: 'championships', code: screen.code } })}
         />
       )}

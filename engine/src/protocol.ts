@@ -16,12 +16,18 @@ import type { Move } from './rules';
 export type BotLevelId = 'facile' | 'medio' | 'difficile';
 
 export interface RoomSettings {
+  /**
+   * Giocatori al tavolo, contando i bot che riempiono i posti vuoti. Se entrano
+   * più persone il tavolo si allarga da solo. Nelle classificate non conta.
+   */
   numPlayers: number;
   /** Suggerimenti permessi a tutti (deciso da chi crea la stanza). */
   hints: boolean;
   botLevel: BotLevelId;
   /** Partita classificata: solo umani con account, niente suggerimenti, conta per l'Elo. */
   ranked?: boolean;
+  /** Partita di un campionato: servono gli account e alla fine viene aggiunta da sola. */
+  championship?: { code: string; name: string };
 }
 
 export interface LobbyPlayer {
@@ -30,6 +36,19 @@ export interface LobbyPlayer {
   isHost: boolean;
   /** Solo nelle partite classificate. */
   elo?: number;
+  /** Dopo una partita: non ha ancora scelto se giocare di nuovo. */
+  waiting?: boolean;
+}
+
+export const CHAT_MAX_LENGTH = 200;
+
+export interface ChatMessage {
+  /** Crescente nella stanza. */
+  id: number;
+  name: string;
+  text: string;
+  /** Scritto da chi lo riceve. */
+  mine: boolean;
 }
 
 export type ClientMessage =
@@ -37,8 +56,13 @@ export type ClientMessage =
   | { t: 'join'; name: string; session?: string }
   | { t: 'rejoin'; token: string }
   | { t: 'start' }
+  /** L'host cambia il numero di giocatori al tavolo, in sala d'attesa. */
+  | { t: 'players'; numPlayers: number }
   | { t: 'move'; move: Move }
   | { t: 'nextRound' }
+  /** A partita finita: torna in sala d'attesa per giocarne un'altra. */
+  | { t: 'again' }
+  | { t: 'chat'; text: string }
   | { t: 'leave' };
 
 export type ServerMessage =
@@ -58,8 +82,12 @@ export type ServerMessage =
       msLeft: number | null;
       /** Variazioni di Elo, appena la classifica della partita è decisa. */
       elo: EloChange[] | null;
+      /** La partita finita è stata aggiunta al suo campionato. */
+      champSaved?: boolean;
       /** Registro completo, a partita finita: ogni giocatore lo salva nel suo storico. */
       record?: GameRecord;
     }
+  /** Gli ultimi messaggi della chat, dal più vecchio (sostituiscono i precedenti). */
+  | { t: 'chat'; messages: ChatMessage[] }
   | { t: 'left' }
   | { t: 'error'; message: string };

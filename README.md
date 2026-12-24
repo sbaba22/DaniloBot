@@ -106,10 +106,26 @@ Così l'ordine delle partite non conta e chi ha giocato poco si sposta poco;
 il "±" mostra quanto il punteggio è ancora incerto (`engine/src/elo.ts`).
 
 I campionati raccolgono partite giocate dal vivo, inserite a mano (giocatori,
-ordine di arrivo, data), e partite multiplayer giocate nell'app, scelte dallo
-storico (l'ordine di arrivo si ricava dai round). Tutti i partecipanti hanno
+ordine di arrivo, data), e partite multiplayer giocate nell'app: quelle create
+dal campionato ("Gioca una partita") si aggiungono da sole quando finiscono, le
+altre si scelgono dallo storico (l'ordine di arrivo si ricava dai round). Tutti i partecipanti hanno
 un account; ognuno può aggiungere e correggere le partite. Contano solo nella
 classifica del loro campionato (`engine/src/championships.ts`).
+
+### Notifiche
+
+Chi attiva le notifiche (schermata Campionati) viene avvisato quando qualcuno
+crea una partita in un suo campionato; toccando l'avviso si entra nella stanza.
+Su iPhone serve iOS 16.4 o successivo e l'app aggiunta alla schermata Home.
+Non c'è niente da configurare: le chiavi si creano da sole la prima volta
+(`engine/src/push.ts`). Servono https o `localhost`.
+
+### Chat
+
+Nelle stanze multiplayer c'è una chat (tasto 💬), dalla sala d'attesa al
+riepilogo finale: testo libero o frasi rapide, che si cambiano in
+`app/src/game/quickPhrases.ts`. La stanza tiene solo gli ultimi 30 messaggi e
+non li salva nello storico.
 
 ### Storico partite
 
@@ -149,6 +165,7 @@ e in un altro:
 (cd app && MP_URL=http://127.0.0.1:3000 npx vitest run)    # interfaccia
 (cd server && npx tsx scripts/smoke.ts)                    # partita normale
 (cd server && npx tsx scripts/smoke-ranked.ts)             # partita classificata
+(cd server && npx tsx scripts/smoke-championship.ts)       # partite di un campionato
 ```
 
 Bot disponibili: `random`, `heuristic`, `heuristic2`, `ismcts[:opzioni]`.
@@ -164,4 +181,3 @@ Il finale esatto è spento di default: nelle prove non migliorava il gioco.
 
 - Modello degli avversari più realistico, dai dati delle partite vere
 
-This project was made for fun. Not much fun was had making it.

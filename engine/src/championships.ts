@@ -69,6 +69,16 @@ export interface ChampSummary {
   games: number;
 }
 
+/** Partita di una stanza creata dentro un campionato, da aggiungere quando finisce. */
+export interface ChampRoomGame {
+  code: string;
+  /** Nome utente di chi ha creato la stanza. */
+  by: string;
+  recordId: string;
+  startedAt: string;
+  placings: { account: string; place: number }[];
+}
+
 export type ChampAction =
   | { action: 'join' }
   | { action: 'rename'; name: string }
@@ -196,7 +206,7 @@ export class ChampionshipService {
     return view(await this.load(codeIn));
   }
 
-  act(me: PublicAccount, codeIn: unknown, body: Record<string, unknown>): Promise<ChampionshipView | null> {
+  act(me: Pick<PublicAccount, 'username'>, codeIn: unknown, body: Record<string, unknown>): Promise<ChampionshipView | null> {
     return this.exclusive(async () => {
       const c = await this.load(codeIn);
       const a = body as ChampAction;
@@ -299,6 +309,21 @@ export class ChampionshipService {
       await this.store.putAll({ [champKey(c.code)]: c });
       return view(c);
     });
+  }
+
+  /** Aggiunge la partita di una stanza; ripeterlo per la stessa partita non cambia nulla. */
+  async addRoomGame(g: ChampRoomGame): Promise<void> {
+    const saved = async () => (await this.load(g.code)).games.some((x) => x.fromApp === g.recordId);
+    if (await saved()) return;
+    const me = { username: g.by };
+    await this.act(me, g.code, { action: 'join' });
+    // Il server va in UTC: il giorno è quello in Italia.
+    const playedAt = new Date(g.startedAt).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+    try {
+      await this.act(me, g.code, { action: 'addAppGame', recordId: g.recordId, playedAt, placings: g.placings });
+    } catch (e) {
+      if (!(await saved())) throw e; // aggiunta nel frattempo da un'altra richiesta
+    }
   }
 
   /** Nome utente esistente, scritto come lo ha scelto il suo proprietario. */

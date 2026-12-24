@@ -8,6 +8,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
+        importScripts: ['/push-sw.js'],
         // Le immagini dei mazzi non sono nel precache: si scaricano solo per il mazzo scelto.
         runtimeCaching: [
           {

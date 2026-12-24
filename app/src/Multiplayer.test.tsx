@@ -52,6 +52,11 @@ describe.skipIf(!MP_URL)('app: multiplayer contro server reale', () => {
       const start = screen.queryByRole('button', { name: /^Inizia/ });
       if (start) {
         expect(screen.getByText(/Condividi link/)).toBeTruthy();
+        // Dalla sala d'attesa si cambia il numero di giocatori.
+        if (start.textContent !== 'Inizia (con 2 bot)') {
+          fireEvent.click(screen.getByRole('button', { name: '3' }));
+          continue;
+        }
         fireEvent.click(start);
         started = true;
         continue;
@@ -78,7 +83,22 @@ describe.skipIf(!MP_URL)('app: multiplayer contro server reale', () => {
     expect(started).toBe(true);
     expect(screen.getByText('Partita finita')).toBeTruthy();
     expect(rounds).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+
+    // Gioca ancora: stessa stanza, di nuovo in sala d'attesa, e si riparte.
+    // La chat funziona anche dal riepilogo, e resta nella partita dopo.
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    fireEvent.change(screen.getByLabelText('Messaggio'), { target: { value: 'ciao bot' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Invia' }));
+    for (let i = 0; i < 200 && !screen.queryByText('ciao bot'); i++) await tick();
+    expect(screen.getByText('ciao bot')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Gioca ancora' }));
+    for (let i = 0; i < 200 && !screen.queryByRole('button', { name: /^Inizia/ }); i++) await tick();
+    fireEvent.click(screen.getByRole('button', { name: /^Inizia/ }));
+    for (let i = 0; i < 200 && !container.querySelector('.table'); i++) await tick();
+    expect(container.querySelector('.table')).toBeTruthy();
+    expect(screen.getByText(/Round 1$/)).toBeTruthy();
+    window.confirm = () => true;
+    fireEvent.click(screen.getByRole('button', { name: '✕ Esci' }));
     globalThis.fetch = realFetch;
   }, 240_000);
 });

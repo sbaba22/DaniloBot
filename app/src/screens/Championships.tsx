@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { accountPlacings } from '@danilobot/engine';
 import type { ChampAction, ChampGame, ChampSummary, ChampionshipView, GameRecord } from '@danilobot/engine';
+import { Notifications } from '../components/Notifications';
 import { fetchMyRecords, loadAccount } from '../game/account';
 import { loadRecords } from '../game/records';
 import {
@@ -18,16 +19,21 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function Championships({
   onBack,
   onAccount,
+  onPlay,
   initialCode,
 }: {
   onBack: () => void;
   onAccount: () => void;
+  /** Crea una partita multiplayer di questo campionato. */
+  onPlay: (championship: { code: string; name: string }) => void;
   initialCode?: string;
 }) {
   const account = loadAccount();
   const [open, setOpen] = useState<string | null>(initialCode?.toUpperCase() ?? null);
 
-  if (account && open) return <ChampDetail code={open} me={account.username} onBack={() => setOpen(null)} />;
+  if (account && open) {
+    return <ChampDetail code={open} me={account.username} onBack={() => setOpen(null)} onPlay={onPlay} />;
+  }
 
   return (
     <div className="page">
@@ -39,10 +45,13 @@ export function Championships({
       </header>
       <p className="muted">
         Classifiche tra amici: si inseriscono a mano le partite giocate dal vivo (chi ha giocato e l'ordine di arrivo)
-        oppure si scelgono quelle giocate nell'app. Contano solo nel loro campionato, non nella classifica generale.
+        oppure si gioca nell'app direttamente dal campionato. Contano solo nel loro campionato, non nella classifica generale.
       </p>
       {account ? (
-        <ChampList onOpen={setOpen} />
+        <>
+          <ChampList onOpen={setOpen} />
+          <Notifications />
+        </>
       ) : (
         <div className="panel">
           <p>Per creare un campionato o entrarci serve un account.</p>
@@ -140,7 +149,17 @@ function ChampList({ onOpen }: { onOpen: (code: string) => void }) {
 
 type Tab = 'classifica' | 'partite' | 'giocatori' | 'impostazioni';
 
-function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: () => void }) {
+function ChampDetail({
+  code,
+  me,
+  onBack,
+  onPlay,
+}: {
+  code: string;
+  me: string;
+  onBack: () => void;
+  onPlay: (championship: { code: string; name: string }) => void;
+}) {
   const [c, setC] = useState<ChampionshipView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('classifica');
@@ -258,6 +277,13 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
         </div>
       )}
 
+      {member && (
+        <button type="button" className="primary big" onClick={() => onPlay({ code: c.code, name: c.name })}>
+          Gioca una partita
+        </button>
+      )}
+      {member && <Notifications prompt />}
+
       <div className="segmented tabs">
         {(['classifica', 'partite', 'giocatori', 'impostazioni'] as Tab[]).map((t) => (
           <button key={t} type="button" className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
@@ -269,7 +295,7 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
       {tab === 'classifica' && (
         <>
           {c.games.length === 0 ? (
-            <p className="muted">Nessuna partita ancora: aggiungila da "Partite".</p>
+            <p className="muted">Nessuna partita ancora: giocane una, o aggiungila da "Partite".</p>
           ) : (
             <>
               <table className="summary leaderboard">
@@ -313,7 +339,7 @@ function ChampDetail({ code, me, onBack }: { code: string; me: string; onBack: (
         <>
           {member && (
             <div className="row">
-              <button type="button" className="primary grow" onClick={() => setEditing('app')}>
+              <button type="button" className="grow" onClick={() => setEditing('app')}>
                 + Partita giocata nell'app
               </button>
               <button type="button" className="grow" onClick={() => setEditing('new')}>

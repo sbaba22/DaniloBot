@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { PublicAccount } from '@danilobot/engine';
+import { disablePush } from '../game/push';
 import { changePassword, enter, fetchMe, loadAccount, logout } from '../game/account';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -156,6 +157,8 @@ function Profile({ onLogout }: { onLogout: () => void }) {
       <button
         type="button"
         onClick={() => {
+          // Le notifiche sono dell'account: chi esce non le riceve più su questo dispositivo.
+          void disablePush().catch(() => undefined);
           logout();
           onLogout();
         }}

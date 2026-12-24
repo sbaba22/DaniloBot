@@ -6,11 +6,14 @@ export function RoundSummary({
   obs,
   names,
   elo,
+  note,
   children,
 }: {
   obs: Observation;
   names: string[];
   elo?: EloChange[] | null;
+  /** Righe in più sotto la tabella. */
+  note?: ReactNode;
   children: ReactNode;
 }) {
   const over = obs.phase === 'gameOver';
@@ -62,6 +65,7 @@ export function RoundSummary({
               ))}
           </ol>
         )}
+        {note}
         <div className="modal-actions">{children}</div>
       </div>
     </div>

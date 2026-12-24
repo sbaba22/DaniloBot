@@ -13,8 +13,10 @@
 import type { EloChange, PublicAccount } from './accounts';
 import { botFromSpec } from './bots';
 import { observe } from './observation';
-import type { ClientMessage, RoomSettings, ServerMessage } from './protocol';
-import { GameRecord, newRecord, roundRecord } from './records';
+import { CHAT_MAX_LENGTH, type ClientMessage, type RoomSettings, type ServerMessage } from './protocol';
+import type { ChampRoomGame } from './championships';
+import type { RoomOpened } from './push';
+import { GameRecord, accountPlacings, newRecord, roundRecord } from './records';
 import { GameState, Move, applyMove, legalMoves, moveKey, newGame, nextRound } from './rules';
 import type { Rng } from './rng';
 
@@ -28,7 +30,24 @@ export const ROOM_TIMING = {
   nextRoundMs: 60_000,
 };
 
+/** Chat: messaggi conservati e pausa minima tra due dello stesso giocatore. */
+export const CHAT_KEEP = 30;
+export const CHAT_PAUSE_MS = 500;
+
+/** Limiti del gioco: in una stanza si entra finché c'è posto al tavolo più grande. */
+export const TABLE_MIN = 3;
+export const TABLE_MAX = 6;
+
+const tableSize = (n: unknown) => Math.min(TABLE_MAX, Math.max(TABLE_MIN, Math.floor(Number(n) || 4)));
+
 export const RANKED_MIN_PLAYERS = 3;
+/** Nei campionati una partita conta solo con almeno due account. */
+export const CHAMPIONSHIP_MIN_PLAYERS = 2;
+
+/** Quante persone servono per iniziare (gli altri posti possono essere bot). */
+export function minPlayers(s: RoomSettings): number {
+  return s.ranked ? RANKED_MIN_PLAYERS : s.championship ? CHAMPIONSHIP_MIN_PLAYERS : 1;
+}
 
 /** Una stanza inattiva da più di così si può riutilizzare. */
 export const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
@@ -42,6 +61,8 @@ export interface RoomSeat {
   account?: { username: string; elo: number };
   /** Partite classificate: assente, un bot gioca al suo posto finché non rientra. */
   away?: boolean;
+  /** Sala d'attesa dopo una partita: non ha ancora scelto se giocare di nuovo. */
+  waiting?: boolean;
 }
 
 export interface RoomData {
@@ -61,6 +82,12 @@ export interface RoomData {
   /** Classifica finale (nomi utente, dal primo), appena è decisa. */
   ranking?: string[][] | null;
   elo?: EloChange[] | null;
+  /** Account di chi ha creato la stanza: la partita di campionato risulta inserita da lui. */
+  creator?: string;
+  /** La partita finita è già nel campionato. */
+  champSaved?: boolean;
+  /** Ultimi messaggi della chat; restano anche tra una partita e l'altra. */
+  chat?: { id: number; token: string; name: string; text: string; at: number }[];
 }
 
 export interface RoomHost {
@@ -71,6 +98,10 @@ export interface RoomHost {
   saveRecord(record: GameRecord): void;
   /** Registra la classifica e poi chiama `done`. Può essere ripetuta per la stessa partita. */
   rateGame(gameId: string, ranking: string[][], done: (changes: EloChange[]) => void): void;
+  /** Aggiunge la partita al campionato e poi chiama `done`. Può essere ripetuta per la stessa partita. */
+  saveToChampionship(game: ChampRoomGame, done: () => void): void;
+  /** Avvisa gli altri partecipanti del campionato che la stanza è aperta. */
+  announceRoom(room: RoomOpened): void;
 }
 
 /** Generatore casuale crittografico (disponibile in Node, browser e Workers). */
@@ -92,11 +123,15 @@ export function randomRoomCode(): string {
 }
 
 export function validSettings(s: Partial<RoomSettings> | undefined): RoomSettings {
+  const code = String(s?.championship?.code ?? '').toUpperCase();
   return {
-    numPlayers: Math.min(6, Math.max(3, Math.floor(Number(s?.numPlayers) || 4))),
+    numPlayers: tableSize(s?.numPlayers),
     hints: !!s?.hints && !s?.ranked,
     botLevel: s?.botLevel && s.botLevel in BOT_SPECS ? s.botLevel : 'medio',
     ranked: !!s?.ranked,
+    ...(/^[A-Z0-9]{6}$/.test(code) && {
+      championship: { code, name: String(s?.championship?.name ?? '').slice(0, 40) || code },
+    }),
   };
 }
 
@@ -146,9 +181,14 @@ export class RoomCore {
       if (d.seats.some((s) => s.account?.username === account.username)) {
         throw new Error('Questo account è già nella stanza');
       }
+    } else if (d.settings.championship) {
+      if (!account) throw new Error('Per le partite di campionato devi accedere al tuo account');
+      if (d.seats.some((s) => s.account?.username === account.username)) {
+        throw new Error('Questo account è già nella stanza');
+      }
     }
     if (this.started) throw new Error('La partita è già iniziata');
-    if (d.seats.length >= d.settings.numPlayers) throw new Error('La stanza è piena');
+    if (d.seats.length >= TABLE_MAX) throw new Error('La stanza è piena');
     const token = randomToken();
     if (this.ranked && account) {
       const { username, elo } = account;
@@ -164,6 +204,7 @@ export class RoomCore {
       });
     }
     if (!d.hostToken) d.hostToken = token;
+    d.creator ??= account?.username;
     this.touch();
     return token;
   }
@@ -220,7 +261,9 @@ export class RoomCore {
   resume(token: string): void {
     const d = this.data;
     const i = this.seatOf(token);
-    if (i < 0 || !d.seats[i].away) return;
+    if (i < 0) return;
+    if (d.seats[i].waiting) this.confirmSeat(i);
+    if (!d.seats[i].away) return;
     d.seats[i].away = false;
     this.touch();
     if (d.state?.toMove === i) this.scheduleNext();
@@ -240,18 +283,82 @@ export class RoomCore {
   private removeLobbySeat(token: string): void {
     const d = this.data;
     d.seats = d.seats.filter((s) => s.token !== token);
-    if (d.hostToken === token) d.hostToken = d.seats[0]?.token ?? '';
+    if (d.hostToken === token) d.hostToken = d.seats.find((s) => !s.waiting)?.token ?? '';
+  }
+
+  /** Chi non aveva ancora risposto gioca di nuovo; se manca l'host, lo diventa. */
+  private confirmSeat(i: number): void {
+    const d = this.data;
+    d.seats[i].waiting = false;
+    if (!d.hostToken) d.hostToken = d.seats[i].token;
+    this.touch();
+  }
+
+  /**
+   * "Gioca ancora": il primo che lo chiede riporta la stanza in sala d'attesa,
+   * con lo stesso codice e le stesse impostazioni, e diventa host. Gli altri
+   * presenti tengono il posto ma devono confermare; bot e assenti lo lasciano.
+   */
+  playAgain(token: string): void {
+    const d = this.data;
+    const i = this.seatOf(token);
+    if (i < 0) throw new Error('Non sei più in questa stanza');
+    if (!d.state) {
+      if (d.seats[i].waiting) this.confirmSeat(i);
+    } else {
+      if (d.state.phase !== 'gameOver') throw new Error('La partita non è finita');
+      // Ripartendo si perde la classifica di questa partita: prima va registrata.
+      if (this.ranked && !d.elo) throw new Error("Sto ancora registrando l'Elo, riprova tra un attimo");
+      const elo = new Map(d.elo?.map((c) => [c.username, c.after]));
+      d.seats = d.seats
+        .filter((s) => s.token === token || (!s.bot && !s.away && this.host.isConnected(s.token)))
+        .map((s) => ({
+          name: s.name,
+          token: s.token,
+          bot: false,
+          ...(s.account && {
+            account: { username: s.account.username, elo: elo.get(s.account.username) ?? s.account.elo },
+          }),
+          waiting: s.token !== token,
+        }));
+      d.hostToken = token;
+      d.state = null;
+      d.record = null;
+      d.initialHands = [];
+      d.deadline = null;
+      d.outs = [];
+      d.ranking = null;
+      d.elo = null;
+      d.champSaved = false;
+      this.touch();
+    }
+    this.broadcast();
+  }
+
+  /** Quanti si gioca (i bot riempiono i posti vuoti): lo cambia l'host in sala d'attesa. */
+  setPlayers(token: string, numPlayers: unknown): void {
+    const d = this.data;
+    if (this.started) throw new Error('La partita è già iniziata');
+    if (token !== d.hostToken) throw new Error("Solo l'host può cambiare il numero di giocatori");
+    d.settings.numPlayers = tableSize(numPlayers);
+    this.touch();
+    this.broadcast();
   }
 
   start(token: string): void {
     const d = this.data;
     if (token !== d.hostToken) throw new Error('Solo chi ha creato la stanza può iniziare');
     if (this.started) return;
-    if (this.ranked && d.seats.length < RANKED_MIN_PLAYERS) {
-      throw new Error(`Servono almeno ${RANKED_MIN_PLAYERS} giocatori`);
+    const ready = d.seats.filter((s) => !s.waiting);
+    const min = minPlayers(d.settings);
+    if (ready.length < min) throw new Error(`Servono almeno ${min} giocatori`);
+    // Chi non ha confermato la nuova partita resta fuori.
+    for (const s of d.seats) {
+      if (s.waiting) this.host.send(s.token, { t: 'error', message: 'Hanno iniziato una nuova partita senza di te' });
     }
+    d.seats = ready;
     // Nelle classificate niente bot: si gioca con chi c'è.
-    const n = this.ranked ? d.seats.length : d.settings.numPlayers;
+    const n = this.ranked ? d.seats.length : Math.max(d.seats.length, d.settings.numPlayers);
     let b = 1;
     while (d.seats.length < n) d.seats.push({ name: `Bot ${b++}`, token: '', bot: true });
     d.state = newGame(n, cryptoRng, { dealer: Math.floor(cryptoRng() * n) });
@@ -266,6 +373,7 @@ export class RoomCore {
     );
     d.record.tags.push(`stanza:${d.code}`);
     if (this.ranked) d.record.tags.push('classificata');
+    if (d.settings.championship) d.record.tags.push(`campionato:${d.settings.championship.code}`);
     this.touch();
     this.scheduleNext();
     this.broadcast();
@@ -336,6 +444,7 @@ export class RoomCore {
       }
       this.host.saveRecord(rec);
       if (this.ranked) this.markOut(s.alive.flatMap((alive, p) => (alive ? [] : [p])));
+      this.saveToChampionshipIfNeeded();
     }
     this.touch();
     this.scheduleNext(trickDone ? ROOM_TIMING.trickPauseMs : 0);
@@ -364,12 +473,30 @@ export class RoomCore {
   /** Chiede di registrare l'Elo; se una volta fallisce, si riprova al messaggio successivo. */
   rateIfNeeded(): void {
     const d = this.data;
-    if (!d.ranking || d.elo || !d.record) return;
-    this.host.rateGame(d.record.id, d.ranking, (changes) => {
-      if (d.elo) return;
+    const rec = d.record;
+    if (!d.ranking || d.elo || !rec) return;
+    this.host.rateGame(rec.id, d.ranking, (changes) => {
+      // Risposta doppia, o arrivata quando la stanza è già a un'altra partita.
+      if (d.elo || d.record !== rec) return;
       d.elo = changes;
-      d.record!.elo = changes;
-      this.host.saveRecord(d.record!);
+      rec.elo = changes;
+      this.host.saveRecord(rec);
+      this.broadcast();
+    });
+  }
+
+  /** Aggiunge la partita finita al suo campionato; se fallisce, si riprova al messaggio successivo. */
+  saveToChampionshipIfNeeded(): void {
+    const d = this.data;
+    const rec = d.record;
+    const champ = d.settings.championship;
+    if (!champ || !d.creator || !rec || d.champSaved || d.state?.phase !== 'gameOver') return;
+    const placings = accountPlacings(rec);
+    if (!placings) return;
+    const game = { code: champ.code, by: d.creator, recordId: rec.id, startedAt: rec.startedAt, placings };
+    this.host.saveToChampionship(game, () => {
+      if (d.champSaved || d.record !== rec) return;
+      d.champSaved = true;
       this.broadcast();
     });
   }
@@ -388,6 +515,41 @@ export class RoomCore {
     const delay = extraDelay + (s.phase === 'roundOver' ? ROOM_TIMING.nextRoundMs : ROOM_TIMING.turnMs);
     d.deadline = Date.now() + delay;
     this.host.schedule(delay);
+  }
+
+  /** Messaggio di chat di un giocatore, inoltrato a tutta la stanza. */
+  say(token: string, textIn: unknown): void {
+    const d = this.data;
+    const i = this.seatOf(token);
+    if (i < 0) throw new Error('Non sei più in questa stanza');
+    const text = typeof textIn === 'string' ? textIn.trim().replace(/\s+/g, ' ').slice(0, CHAT_MAX_LENGTH) : '';
+    if (!text) return;
+    const chat = (d.chat ??= []);
+    const now = Date.now();
+    if (chat.some((m) => m.token === token && now - m.at < CHAT_PAUSE_MS)) throw new Error('Un messaggio alla volta!');
+    chat.push({ id: (chat.at(-1)?.id ?? 0) + 1, token, name: d.seats[i].name, text, at: now });
+    d.chat = chat.slice(-CHAT_KEEP);
+    this.touch();
+    for (const seat of d.seats) if (!seat.bot) this.host.send(seat.token, this.chatFor(seat.token));
+  }
+
+  /** Stanza appena creata da un campionato: parte la notifica agli altri. */
+  announce(): void {
+    const { settings, creator, code } = this.data;
+    if (settings.championship && creator) {
+      this.host.announceRoom({ championship: settings.championship.code, room: code, by: creator });
+    }
+  }
+
+  /** La chat vista da un giocatore (i token degli altri restano segreti). */
+  chatFor(token: string): ServerMessage {
+    const messages = (this.data.chat ?? []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      text: m.text,
+      mine: m.token === token,
+    }));
+    return { t: 'chat', messages };
   }
 
   private touch(): void {
@@ -411,6 +573,7 @@ export class RoomCore {
             connected: this.host.isConnected(p.token),
             isHost: p.token === d.hostToken,
             ...(this.ranked && p.account && { elo: p.account.elo }),
+            ...(p.waiting && { waiting: true }),
           })),
           you: i,
         });
@@ -426,6 +589,7 @@ export class RoomCore {
           host: hostIndex,
           msLeft: d.deadline ? Math.max(0, d.deadline - Date.now()) : null,
           elo: d.elo ?? null,
+          champSaved: !!d.champSaved,
           ...(d.state.phase === 'gameOver' && d.record && { record: d.record }),
         });
       }
@@ -457,6 +621,7 @@ export function handleRoomMessage(
     conn.token = token;
     conn.send({ t: 'joined', code: room.data.code, seat: room.seatOf(token), token });
     room.broadcast();
+    conn.send(room.chatFor(token));
   };
   const need = (): [RoomCore, string] => {
     if (!core || !conn.token) throw new Error('Non sei in una stanza');
@@ -464,12 +629,14 @@ export function handleRoomMessage(
   };
 
   core?.rateIfNeeded();
+  core?.saveToChampionshipIfNeeded();
 
   switch (msg.t) {
     case 'create': {
       if (core && !roomReusable(core.data)) throw new Error('Codice già in uso, riprova');
       const room = createCore(validSettings(msg.settings));
       joined(room, room.addPlayer(String(msg.name ?? ''), conn.account));
+      room.announce();
       return room;
     }
     case 'join': {
@@ -490,6 +657,11 @@ export function handleRoomMessage(
       room.start(token);
       return room;
     }
+    case 'players': {
+      const [room, token] = need();
+      room.setPlayers(token, msg.numPlayers);
+      return room;
+    }
     case 'move': {
       const [room, token] = need();
       room.move(token, msg.move);
@@ -498,6 +670,16 @@ export function handleRoomMessage(
     case 'nextRound': {
       const [room, token] = need();
       room.nextRound(token);
+      return room;
+    }
+    case 'again': {
+      const [room, token] = need();
+      room.playAgain(token);
+      return room;
+    }
+    case 'chat': {
+      const [room, token] = need();
+      room.say(token, msg.text);
       return room;
     }
     case 'leave': {

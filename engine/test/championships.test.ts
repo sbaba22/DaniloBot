@@ -135,6 +135,27 @@ describe('campionati', () => {
     await expect(champs.act(anna, c.code, game)).rejects.toThrow('già nel campionato');
   });
 
+  it('partita creata dal campionato: si aggiunge una volta sola, nel giorno italiano', async () => {
+    const { champs } = await setup('Anna', 'Bruno');
+    const { code } = await champs.create(me('Anna'), 'Prova');
+    const game = {
+      code,
+      by: 'Anna',
+      recordId: 'rec-9',
+      startedAt: '2026-12-24T23:30:00Z',
+      placings: [
+        { account: 'Bruno', place: 1 },
+        { account: 'Anna', place: 2 },
+      ],
+    };
+    await Promise.all([champs.addRoomGame(game), champs.addRoomGame(game)]);
+    await champs.addRoomGame(game);
+    const c = await champs.get(code);
+    expect(c.games).toHaveLength(1);
+    expect(c.games[0]).toMatchObject({ playedAt: '2026-12-25', addedBy: 'Anna', fromApp: 'rec-9' });
+    expect(c.members).toHaveLength(2);
+  });
+
   it('API: serve l’accesso', async () => {
     const { accounts, champs, sessions } = await setup('Anna');
     const call = (path: string, body?: object, auth = sessions.Anna) =>

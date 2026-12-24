@@ -71,7 +71,7 @@ describe('campionati: inserimento di una partita', () => {
   afterEach(cleanup);
 
   it('si scelgono i giocatori e i piazzamenti, anche a pari merito', async () => {
-    render(<Championships onBack={() => {}} onAccount={() => {}} initialCode="abc234" />);
+    render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={() => {}} initialCode="abc234" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Partite' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Partita dal vivo' }));
     for (const n of ['Pino', 'anna', 'Nonna']) fireEvent.click(screen.getByRole('button', { name: n }));
@@ -92,7 +92,7 @@ describe('campionati: inserimento di una partita', () => {
 
   it("si sceglie una partita giocata nell'app: contano solo gli account", async () => {
     champAction.mockClear();
-    render(<Championships onBack={() => {}} onAccount={() => {}} initialCode="ABC234" />);
+    render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={() => {}} initialCode="ABC234" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Partite' }));
     fireEvent.click(screen.getByRole('button', { name: "+ Partita giocata nell'app" }));
     fireEvent.click(await screen.findByRole('button', { name: 'Aggiungi al campionato' }));
@@ -108,9 +108,16 @@ describe('campionati: inserimento di una partita', () => {
     });
   });
 
+  it('si crea una partita direttamente dal campionato', async () => {
+    const onPlay = vi.fn();
+    render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={onPlay} initialCode="ABC234" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Gioca una partita' }));
+    expect(onPlay).toHaveBeenCalledWith({ code: 'ABC234', name: 'Natale' });
+  });
+
   it('senza account chiede di accedere', () => {
     store.clear();
-    render(<Championships onBack={() => {}} onAccount={() => {}} />);
+    render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={() => {}} />);
     expect(screen.getByRole('button', { name: 'Accedi o registrati' })).toBeTruthy();
   });
 });

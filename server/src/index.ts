@@ -21,6 +21,9 @@ import {
   handleChampionshipRequest,
   isChampionshipsPath,
   ClientMessage,
+  PUSH_PATH,
+  PushService,
+  handlePushRequest,
   GameRecord,
   ROOM_TIMING,
   RoomConnection,
@@ -96,6 +99,7 @@ function fileStore(path: string): AccountStore {
 const accountStore = fileStore(ACCOUNTS_FILE);
 const accounts = new AccountService(accountStore);
 const champs = new ChampionshipService(accountStore);
+const push = new PushService(accountStore);
 
 async function accountApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const chunks: Buffer[] = [];
@@ -116,7 +120,9 @@ async function accountApi(req: IncomingMessage, res: ServerResponse, url: URL): 
   });
   const reply = isChampionshipsPath(url.pathname)
     ? await handleChampionshipRequest(champs, accounts, request)
-    : await handleAccountRequest(accounts, request, process.env.ADMIN_SECRET);
+    : url.pathname === PUSH_PATH
+      ? await handlePushRequest(push, accounts, request)
+      : await handleAccountRequest(accounts, request, process.env.ADMIN_SECRET);
   res.writeHead(reply.status, Object.fromEntries(reply.headers));
   res.end(await reply.text());
 }
@@ -162,6 +168,12 @@ function makeCore(room: LiveRoom, code: string, settings: Parameters<typeof newR
     rateGame: (id, ranking, done) => {
       accounts.rateGame(id, ranking).then(done, (e) => console.error('Elo non registrato:', e));
     },
+    saveToChampionship: (game, done) => {
+      champs.addRoomGame(game).then(done, (e) => console.error('Partita non aggiunta al campionato:', e));
+    },
+    announceRoom: (opened) => {
+      push.roomOpened(opened, champs).catch((e) => console.error('Notifiche non inviate:', e));
+    },
   });
 }
 
@@ -176,7 +188,7 @@ function freeCode(): string {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (ACCOUNT_PATHS.has(url.pathname) || isChampionshipsPath(url.pathname)) {
+  if (ACCOUNT_PATHS.has(url.pathname) || url.pathname === PUSH_PATH || isChampionshipsPath(url.pathname)) {
     accountApi(req, res, url).catch((e) => {
       console.error('Errore account:', e);
       if (!res.headersSent) res.writeHead(500);

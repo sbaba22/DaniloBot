@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EloChange } from '../src/accounts';
-import type { ClientMessage, ServerMessage } from '../src/protocol';
+import type { ChampRoomGame } from '../src/championships';
+import type { ClientMessage, RoomSettings, ServerMessage } from '../src/protocol';
 import { ROOM_TIMING, RoomConnection, RoomCore, RoomHost, handleRoomMessage, newRoomData, validSettings } from '../src/room';
 import { legalMoves } from '../src/rules';
 
@@ -20,6 +21,8 @@ function rankedRoom(names: string[]) {
       timer = setTimeout(() => core.onTimer(), ms);
     },
     saveRecord: () => undefined,
+    saveToChampionship: () => undefined,
+      announceRoom: () => undefined,
     rateGame: (_id, ranking, done) => {
       rated.push(ranking);
       if (!opts.failRating) done(ranking.flat().map((username): EloChange => ({ username, place: 1, before: 0, after: 0 })));
@@ -97,7 +100,7 @@ describe('stanza classificata', () => {
     expect(() => send({ t: 'join', name: '' })).toThrow('già iniziata');
     conn.account = account(name);
     send({ t: 'join', name: '' });
-    expect(msgs.at(-1)).toMatchObject({ t: 'joined', seat: p, token: tokens[p] });
+    expect(msgs.filter((m) => m.t === 'joined').at(-1)).toMatchObject({ seat: p, token: tokens[p] });
     expect(core.data.seats[p].away).toBe(false);
   });
 
@@ -148,6 +151,8 @@ describe('storico delle partite normali', () => {
       schedule: () => undefined,
       saveRecord: () => undefined,
       rateGame: () => undefined,
+      saveToChampionship: () => undefined,
+      announceRoom: () => undefined,
     };
     const settings = validSettings({ numPlayers: 3, hints: true, ranked: false, botLevel: 'facile' });
     const core = new RoomCore(newRoomData('PROV', settings), host);
@@ -185,6 +190,8 @@ describe('host che se ne va in una partita normale', () => {
       schedule: () => undefined,
       saveRecord: () => undefined,
       rateGame: () => undefined,
+      saveToChampionship: () => undefined,
+      announceRoom: () => undefined,
     };
     const settings = validSettings({ numPlayers: 3, hints: false, ranked: false, botLevel: 'facile' });
     const core = new RoomCore(newRoomData('HOST', settings), host);
@@ -232,5 +239,198 @@ describe('host che se ne va in una partita normale', () => {
     drop(anna);
     core.nextRound(bruno);
     expect(s.phase).not.toBe('roundOver');
+  });
+});
+
+describe('gioca ancora', () => {
+  type Out = { token: string; msg: ServerMessage };
+  function room(extra: Partial<RoomSettings>, people: string[]) {
+    const online = new Set<string>();
+    const sent: Out[] = [];
+    const saved: ChampRoomGame[] = [];
+    const opts = { failChamp: false, failRating: false };
+    const host: RoomHost = {
+      send: (token, msg) => void sent.push({ token, msg }),
+      isConnected: (t) => online.has(t),
+      schedule: () => undefined,
+      saveRecord: () => undefined,
+      rateGame: (_id, ranking, done) => {
+        if (!opts.failRating) done(ranking.flat().map((username) => ({ username, place: 1, before: 1000, after: 1010 })));
+      },
+      announceRoom: () => undefined,
+      saveToChampionship: (g, done) => {
+        saved.push(g);
+        if (!opts.failChamp) done();
+      },
+    };
+    const settings = validSettings({ numPlayers: 4, hints: false, botLevel: 'facile', ...extra });
+    const core = new RoomCore(newRoomData('AGIN', settings), host);
+    const tokens = people.map((n) => core.addPlayer(n, account(n)));
+    tokens.forEach((t) => online.add(t));
+    const finish = () => {
+      const s = core.data.state!;
+      while (s.phase !== 'gameOver') {
+        if (s.phase === 'roundOver') core.nextRound(core.data.hostToken);
+        else if (core.data.seats[s.toMove].bot || core.data.seats[s.toMove].away) core.onTimer();
+        else core.move(core.data.seats[s.toMove].token, legalMoves(s)[0]);
+      }
+    };
+    const say = (token: string, msg: ClientMessage) =>
+      handleRoomMessage(core, () => core, { token, send: () => undefined }, msg);
+    return { core, tokens, online, sent, saved, opts, finish, say };
+  }
+  const names = (core: RoomCore) => core.data.seats.map((s) => s.name);
+
+  it('stessa stanza e impostazioni: chi conferma gioca, chi non risponde resta fuori', () => {
+    const { core, tokens, sent, finish, say } = room({}, ['Anna', 'Bruno', 'Carla']);
+    const [anna, bruno, carla] = tokens;
+    core.start(anna);
+    expect(() => say(bruno, { t: 'again' })).toThrow('non è finita');
+    const first = core.data.record!.id;
+    finish();
+    say(bruno, { t: 'again' });
+    expect(core.data.hostToken).toBe(bruno);
+    expect(names(core)).toEqual(['Anna', 'Bruno', 'Carla']); // senza il bot
+    const lobby = sent.filter((m) => m.token === anna).at(-1)!.msg;
+    expect(lobby.t === 'lobby' && lobby.players.map((p) => !!p.waiting)).toEqual([true, false, true]);
+    say(anna, { t: 'again' });
+    expect(core.data.hostToken).toBe(bruno);
+    core.start(bruno);
+    expect(names(core)).toEqual(['Anna', 'Bruno', 'Bot 1', 'Bot 2']);
+    expect(sent.filter((m) => m.token === carla).at(-1)!.msg).toMatchObject({ t: 'error' });
+    expect(core.data.record!.id).not.toBe(first);
+    finish();
+    expect(core.data.record!.winner).not.toBeNull();
+  });
+
+  it('chi è uscito o scollegato non tiene il posto e può rientrare con il codice', () => {
+    const { core, tokens, online, finish, say } = room({}, ['Anna', 'Bruno', 'Carla']);
+    const [anna, bruno, carla] = tokens;
+    core.start(anna);
+    finish();
+    say(anna, { t: 'leave' });
+    online.delete(carla);
+    say(bruno, { t: 'again' });
+    expect(names(core)).toEqual(['Bruno']);
+    core.addPlayer('Carla');
+    expect(names(core)).toEqual(['Bruno', 'Carla']);
+  });
+
+  it("se se ne va chi l'ha chiesto, il prossimo che conferma diventa host", () => {
+    const { core, tokens, finish, say } = room({}, ['Anna', 'Bruno']);
+    core.start(tokens[0]);
+    finish();
+    say(tokens[0], { t: 'again' });
+    say(tokens[0], { t: 'leave' });
+    expect(core.data.hostToken).toBe('');
+    say(tokens[1], { t: 'again' });
+    expect(core.data.hostToken).toBe(tokens[1]);
+  });
+
+  it("classificata: si riparte solo con l'Elo registrato, e ogni partita conta", () => {
+    const { core, tokens, opts, finish, say } = room({ ranked: true }, ['Anna', 'Bruno', 'Carla']);
+    core.start(tokens[0]);
+    opts.failRating = true;
+    finish();
+    expect(() => say(tokens[0], { t: 'again' })).toThrow('Elo');
+    opts.failRating = false;
+    say(tokens[0], { t: 'again' });
+    expect(core.data.seats[0].account!.elo).toBe(1010);
+    expect(() => core.start(tokens[0])).toThrow('almeno 3');
+    say(tokens[1], { t: 'again' });
+    say(tokens[2], { t: 'again' });
+    core.start(tokens[0]);
+    expect(core.data.elo).toBeNull();
+    finish();
+    expect(core.data.elo).toHaveLength(3);
+  });
+
+  it('campionato: servono gli account e ogni partita viene aggiunta una volta', () => {
+    const championship = { code: 'ABC234', name: 'Natale' };
+    const { core, tokens, saved, opts, finish, say } = room({ championship }, ['Anna', 'Bruno']);
+    expect(() => core.addPlayer('Ospite')).toThrow('account');
+    core.start(tokens[0]);
+    opts.failChamp = true;
+    finish();
+    expect(core.data.champSaved ?? false).toBe(false);
+    opts.failChamp = false;
+    say(tokens[1], { t: 'again' }); // riprova prima di ripartire
+    expect(saved).toHaveLength(2);
+    expect(saved[1]).toEqual(saved[0]);
+    expect(saved[0]).toMatchObject({ code: 'ABC234', by: 'Anna' });
+    expect(saved[0].placings.map((p) => p.account).sort()).toEqual(['Anna', 'Bruno']);
+    expect(() => core.start(tokens[1])).toThrow('almeno 2');
+    say(tokens[0], { t: 'again' });
+    core.start(tokens[1]);
+    finish();
+    expect(saved).toHaveLength(3);
+    expect(saved[2].recordId).not.toBe(saved[0].recordId);
+  });
+
+  it('chat: arriva a tutti, resta tra le partite e non svela i token', () => {
+    const { core, tokens, sent, finish, say } = room({}, ['Anna', 'Bruno']);
+    const [anna, bruno] = tokens;
+    const last = (t: string) => sent.filter((m) => m.token === t && m.msg.t === 'chat').at(-1)?.msg;
+    say(anna, { t: 'chat', text: '  ciao   a tutti ' });
+    expect(last(anna)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: true }] });
+    expect(last(bruno)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: false }] });
+    expect(() => say(anna, { t: 'chat', text: 'spam' })).toThrow('alla volta');
+    say(bruno, { t: 'chat', text: '   ' });
+    expect(core.data.chat).toHaveLength(1);
+    expect(() => say('estraneo', { t: 'chat', text: 'x' })).toThrow('Non sei più');
+    core.start(anna);
+    finish();
+    for (let i = 0; i < 40; i++) {
+      vi.advanceTimersByTime(1000);
+      say(bruno, { t: 'chat', text: 'x'.repeat(500) });
+    }
+    say(anna, { t: 'again' });
+    expect(core.data.chat).toHaveLength(30);
+    expect(core.data.chat!.at(-1)).toMatchObject({ id: 41, text: 'x'.repeat(200) });
+    // Chi si ricollega ritrova la chat.
+    const got: ServerMessage[] = [];
+    handleRoomMessage(core, () => core, { token: null, send: (m) => void got.push(m) }, { t: 'rejoin', token: anna });
+    expect(got.at(-1)).toMatchObject({ t: 'chat' });
+    expect(JSON.stringify(got.at(-1))).not.toContain(bruno);
+  });
+
+  it('la stanza di un campionato viene annunciata una volta, alla creazione', () => {
+    const opened: unknown[] = [];
+    const { core } = room({}, []);
+    const host = { ...(core as unknown as { host: RoomHost }).host, announceRoom: (r: unknown) => void opened.push(r) };
+    const create = (settings: RoomSettings) =>
+      handleRoomMessage(
+        null,
+        (s) => new RoomCore(newRoomData('NEWS', s), host),
+        { token: null, account: account('Anna'), send: () => undefined },
+        { t: 'create', name: 'La Anna', settings },
+      )!;
+    const base = { numPlayers: 4, hints: false, botLevel: 'facile' as const };
+    create(base);
+    expect(opened).toEqual([]);
+    create({ ...base, championship: { code: 'ABC234', name: 'Natale' } }).addPlayer('Bruno', account('Bruno'));
+    expect(opened).toEqual([{ championship: 'ABC234', room: 'NEWS', by: 'Anna' }]);
+  });
+
+  it('il tavolo si allarga con chi entra, fino a 6; i bot riempiono solo i posti vuoti', () => {
+    const { core, tokens, finish, say } = room({ numPlayers: 3 }, ['Anna', 'Bruno']);
+    const [anna, bruno] = tokens;
+    say(anna, { t: 'players', numPlayers: 5 });
+    expect(() => say(bruno, { t: 'players', numPlayers: 3 })).toThrow('host');
+    say(anna, { t: 'players', numPlayers: 99 });
+    expect(core.data.settings.numPlayers).toBe(6);
+    say(anna, { t: 'players', numPlayers: 3 });
+    for (const n of ['Carla', 'Dario', 'Elena', 'Fabio']) core.addPlayer(n);
+    expect(() => core.addPlayer('Gino')).toThrow('piena');
+    core.leave(core.data.seats[5].token);
+    core.start(anna);
+    expect(names(core)).toEqual(['Anna', 'Bruno', 'Carla', 'Dario', 'Elena']);
+    expect(core.data.state!.numPlayers).toBe(5);
+    expect(() => say(anna, { t: 'players', numPlayers: 4 })).toThrow('iniziata');
+    finish();
+    say(anna, { t: 'again' });
+    say(bruno, { t: 'again' });
+    core.start(anna);
+    expect(names(core)).toEqual(['Anna', 'Bruno', 'Bot 1']); // resta la scelta dell'host
   });
 });

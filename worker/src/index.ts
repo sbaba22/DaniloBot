@@ -16,10 +16,15 @@ import {
   ACCOUNT_PATHS,
   AccountService,
   AccountStore,
+  ChampRoomGame,
   ChampionshipService,
   handleChampionshipRequest,
   isChampionshipsPath,
   ClientMessage,
+  PUSH_PATH,
+  PushService,
+  RoomOpened,
+  handlePushRequest,
   EloChange,
   GameRecord,
   PublicAccount,
@@ -72,7 +77,9 @@ export default {
       return json(await env.RECORDS.getByName('global').listFor(account.username));
     }
 
-    if (ACCOUNT_PATHS.has(url.pathname) || isChampionshipsPath(url.pathname)) return env.ACCOUNTS.getByName('global').fetch(request);
+    if (ACCOUNT_PATHS.has(url.pathname) || url.pathname === PUSH_PATH || isChampionshipsPath(url.pathname)) {
+      return env.ACCOUNTS.getByName('global').fetch(request);
+    }
 
     if (url.pathname === '/ws') {
       const code = (url.searchParams.get('room') ?? '').toUpperCase().trim();
@@ -121,6 +128,24 @@ export class Room extends DurableObject<Env> {
             await this.persist();
           })
           .catch((e) => console.error('Elo non registrato:', e)),
+      );
+    },
+    saveToChampionship: (game, done) => {
+      this.ctx.waitUntil(
+        this.env.ACCOUNTS.getByName('global')
+          .addRoomGame(game)
+          .then(async () => {
+            done();
+            await this.persist();
+          })
+          .catch((e) => console.error('Partita non aggiunta al campionato:', e)),
+      );
+    },
+    announceRoom: (opened) => {
+      this.ctx.waitUntil(
+        this.env.ACCOUNTS.getByName('global')
+          .announceRoom(opened)
+          .catch((e) => console.error('Notifiche non inviate:', e)),
       );
     },
   };
@@ -239,8 +264,10 @@ export class Accounts extends DurableObject<Env> {
   private readonly service = new AccountService(this.store);
   /** I campionati stanno qui perché servono gli account (accesso e nomi). */
   private readonly champs = new ChampionshipService(this.store);
+  private readonly push = new PushService(this.store);
 
   fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === PUSH_PATH) return handlePushRequest(this.push, this.service, request);
     if (isChampionshipsPath(new URL(request.url).pathname)) {
       return handleChampionshipRequest(this.champs, this.service, request);
     }
@@ -253,5 +280,13 @@ export class Accounts extends DurableObject<Env> {
 
   rate(gameId: string, ranking: string[][]): Promise<EloChange[]> {
     return this.service.rateGame(gameId, ranking);
+  }
+
+  addRoomGame(game: ChampRoomGame): Promise<void> {
+    return this.champs.addRoomGame(game);
+  }
+
+  announceRoom(opened: RoomOpened): Promise<number> {
+    return this.push.roomOpened(opened, this.champs);
   }
 }
