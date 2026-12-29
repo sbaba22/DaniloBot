@@ -7,11 +7,11 @@ import { syncPush } from './game/push';
 import { LocalGameConfig } from './game/useLocalGame';
 import { Account } from './screens/Account';
 import { Championships } from './screens/Championships';
-import { DeckSettings } from './screens/DeckSettings';
 import { Leaderboard } from './screens/Leaderboard';
 import { LocalGame } from './screens/LocalGame';
 import { Multiplayer } from './screens/Multiplayer';
 import { Records } from './screens/Records';
+import { Settings } from './screens/Settings';
 
 type Screen =
   | { name: 'home' }
@@ -21,7 +21,7 @@ type Screen =
   | { name: 'account'; returnCode?: string; returnTo?: Screen }
   | { name: 'championships'; code?: string }
   | { name: 'leaderboard' }
-  | { name: 'deck' }
+  | { name: 'settings' }
   | { name: 'records' };
 
 const SETTINGS_KEY = 'danilobot.settings.v1';
@@ -99,7 +99,12 @@ export default function App() {
       )}
       {screen.name === 'leaderboard' && <Leaderboard onBack={home} />}
       {screen.name === 'records' && <Records onBack={home} />}
-      {screen.name === 'deck' && <DeckSettings onBack={home} />}
+      {screen.name === 'settings' && (
+        <Settings
+          onBack={home}
+          onAccount={() => setScreen({ name: 'account', returnTo: { name: 'settings' } })}
+        />
+      )}
       {screen.name === 'championships' && (
         <Championships
           onBack={home}
@@ -137,10 +142,10 @@ function Home({ go }: { go: (s: Screen) => void }) {
           Campionati
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'records' })}>
-          Storico partite
+          Storico e statistiche
         </button>
-        <button type="button" className="big" onClick={() => go({ name: 'deck' })}>
-          Mazzo di carte
+        <button type="button" className="big" onClick={() => go({ name: 'settings' })}>
+          Impostazioni
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'account' })}>
           {account ? `Account: ${account.username}` : 'Accedi o registrati'}

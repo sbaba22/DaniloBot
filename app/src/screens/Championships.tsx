@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { accountPlacings } from '@danilobot/engine';
 import type { ChampAction, ChampGame, ChampSummary, ChampionshipView, GameRecord } from '@danilobot/engine';
-import { Notifications } from '../components/Notifications';
 import { fetchMyRecords, loadAccount } from '../game/account';
 import { loadRecords } from '../game/records';
 import {
@@ -48,10 +47,7 @@ export function Championships({
         oppure si gioca nell'app direttamente dal campionato. Contano solo nel loro campionato, non nella classifica generale.
       </p>
       {account ? (
-        <>
-          <ChampList onOpen={setOpen} />
-          <Notifications />
-        </>
+        <ChampList onOpen={setOpen} />
       ) : (
         <div className="panel">
           <p>Per creare un campionato o entrarci serve un account.</p>
@@ -282,7 +278,6 @@ function ChampDetail({
           Gioca una partita
         </button>
       )}
-      {member && <Notifications prompt />}
 
       <div className="segmented tabs">
         {(['classifica', 'partite', 'giocatori', 'impostazioni'] as Tab[]).map((t) => (

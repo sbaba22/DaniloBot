@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { PushState, disablePush, enablePush, pushState } from '../game/push';
+import { loadAccount } from '../game/account';
+import { PushState, disablePush, enablePush, pushState, testPush } from '../game/push';
 
-/**
- * Attiva o disattiva le notifiche delle partite di campionato su questo dispositivo.
- * Con `prompt` compare solo a chi può ancora attivarle.
- */
-export function Notifications({ prompt = false }: { prompt?: boolean }) {
+/** Attiva, prova o disattiva le notifiche delle partite di campionato su questo dispositivo. */
+export function Notifications({ onAccount }: { onAccount: () => void }) {
+  const loggedIn = loadAccount() !== null;
+  const [tested, setTested] = useState(false);
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,6 +17,7 @@ export function Notifications({ prompt = false }: { prompt?: boolean }) {
   const run = async (action: () => Promise<PushState>) => {
     setBusy(true);
     setError(null);
+    setTested(false);
     try {
       setState(await action());
     } catch (e) {
@@ -26,7 +27,7 @@ export function Notifications({ prompt = false }: { prompt?: boolean }) {
     }
   };
 
-  if (!state || (prompt && state !== 'off' && state !== 'ios')) return null;
+  if (!state) return null;
   return (
     <div className="panel">
       <h3>🔔 Notifiche</h3>
@@ -38,15 +39,37 @@ export function Notifications({ prompt = false }: { prompt?: boolean }) {
         {state === 'unsupported' && 'Questo browser non le permette.'}
       </small>
       {error && <p className="form-error">{error}</p>}
-      {state === 'off' && (
+      {state === 'off' && !loggedIn && (
+        <button type="button" onClick={onAccount}>
+          Accedi o registrati per attivarle
+        </button>
+      )}
+      {state === 'off' && loggedIn && (
         <button type="button" className="primary" disabled={busy} onClick={() => void run(enablePush)}>
           Attiva le notifiche
         </button>
       )}
+      {tested && <p>Inviata: dovrebbe comparire entro pochi secondi.</p>}
       {state === 'on' && (
-        <button type="button" disabled={busy} onClick={() => void run(disablePush)}>
-          Disattiva
-        </button>
+        <div className="row">
+          <button
+            type="button"
+            className="grow"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await testPush();
+                setTested(true);
+                return 'on';
+              })
+            }
+          >
+            Invia una prova
+          </button>
+          <button type="button" className="grow" disabled={busy} onClick={() => void run(disablePush)}>
+            Disattiva
+          </button>
+        </div>
       )}
     </div>
   );

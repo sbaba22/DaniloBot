@@ -41,6 +41,8 @@ export interface GameRecord {
   tags: string[];
   /** Presente solo nelle partite classificate concluse. */
   elo?: EloChange[];
+  /** Solo nella copia salvata sul dispositivo: il posto di chi giocava da qui. */
+  me?: number;
 }
 
 /** Partite a cui ha partecipato un account (classificate e non). */

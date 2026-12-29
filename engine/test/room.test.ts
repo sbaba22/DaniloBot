@@ -372,8 +372,8 @@ describe('gioca ancora', () => {
     const [anna, bruno] = tokens;
     const last = (t: string) => sent.filter((m) => m.token === t && m.msg.t === 'chat').at(-1)?.msg;
     say(anna, { t: 'chat', text: '  ciao   a tutti ' });
-    expect(last(anna)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: true }] });
-    expect(last(bruno)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: false }] });
+    expect(last(anna)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: true, seat: 0 }] });
+    expect(last(bruno)).toEqual({ t: 'chat', messages: [{ id: 1, name: 'Anna', text: 'ciao a tutti', mine: false, seat: 0 }] });
     expect(() => say(anna, { t: 'chat', text: 'spam' })).toThrow('alla volta');
     say(bruno, { t: 'chat', text: '   ' });
     expect(core.data.chat).toHaveLength(1);
@@ -392,6 +392,40 @@ describe('gioca ancora', () => {
     handleRoomMessage(core, () => core, { token: null, send: (m) => void got.push(m) }, { t: 'rejoin', token: anna });
     expect(got.at(-1)).toMatchObject({ t: 'chat' });
     expect(JSON.stringify(got.at(-1))).not.toContain(bruno);
+  });
+
+  it('da eliminato si vedono le carte solo di chi accetta, e solo da eliminato', () => {
+    const { core, tokens, sent } = room({}, ['Anna', 'Bruno', 'Carla']);
+    const [anna, bruno, carla] = tokens;
+    core.start(anna);
+    const s = core.data.state!;
+    const last = (t: string) =>
+      sent.filter((m) => m.token === t && m.msg.t === 'game').at(-1)!.msg as Extract<ServerMessage, { t: 'game' }>;
+    const send = (token: string, m: ClientMessage) =>
+      handleRoomMessage(core, () => core, { token, send: () => undefined }, m);
+
+    expect(() => send(anna, { t: 'askHand', seat: 1 })).toThrow('eliminato');
+    s.alive[0] = false;
+    s.hands[0] = [];
+    expect(() => send(anna, { t: 'askHand', seat: 0 })).toThrow('non è più in gioco');
+    expect(() => send(anna, { t: 'askHand', seat: 9 })).toThrow('non è più in gioco');
+    send(anna, { t: 'askHand', seat: 1 });
+    expect(last(bruno).peeks).toEqual([{ from: 0, to: 1, ok: false }]);
+    expect(last(carla).peeks).toEqual([]);
+    expect(last(anna).obs.knownHands[1]).toBeNull();
+    send(carla, { t: 'answerHand', seat: 0, ok: true }); // non era per lei
+    expect(last(anna).obs.knownHands[1]).toBeNull();
+    send(bruno, { t: 'answerHand', seat: 0, ok: true });
+    expect(last(anna).obs.knownHands[1]).toEqual(s.hands[1]);
+    expect(last(anna).obs.knownHands[2]).toBeNull();
+    expect(last(carla).obs.knownHands[1]).toBeNull();
+    send(bruno, { t: 'answerHand', seat: 0, ok: false });
+    expect(last(anna).obs.knownHands[1]).toBeNull();
+    expect(sent.some((m) => m.token === anna && m.msg.t === 'error' && /non ti mostra più/.test(m.msg.message))).toBe(true);
+    // Se chi deve rispondere esce, al suo posto accetta il bot.
+    send(anna, { t: 'askHand', seat: 2 });
+    core.leave(carla);
+    expect(last(anna).obs.knownHands[2]).toEqual(s.hands[2]);
   });
 
   it('la stanza di un campionato viene annunciata una volta, alla creazione', () => {

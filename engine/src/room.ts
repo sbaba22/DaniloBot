@@ -12,8 +12,8 @@
 
 import type { EloChange, PublicAccount } from './accounts';
 import { botFromSpec } from './bots';
-import { observe } from './observation';
-import { CHAT_MAX_LENGTH, type ClientMessage, type RoomSettings, type ServerMessage } from './protocol';
+import { observe, revealHands } from './observation';
+import { CHAT_MAX_LENGTH, type ClientMessage, type Peek, type RoomSettings, type ServerMessage } from './protocol';
 import type { ChampRoomGame } from './championships';
 import type { RoomOpened } from './push';
 import { GameRecord, accountPlacings, newRecord, roundRecord } from './records';
@@ -88,6 +88,8 @@ export interface RoomData {
   champSaved?: boolean;
   /** Ultimi messaggi della chat; restano anche tra una partita e l'altra. */
   chat?: { id: number; token: string; name: string; text: string; at: number }[];
+  /** Eliminati che vedono, o hanno chiesto di vedere, le carte di chi gioca. Vale per tutta la partita. */
+  peeks?: Peek[];
 }
 
 export interface RoomHost {
@@ -235,6 +237,8 @@ export class RoomCore {
       seat.bot = true;
       seat.token = '';
       seat.name = `${seat.name} (bot)`;
+      // Le sue richieste non servono più; a quelle ricevute ora risponde il bot, che accetta sempre.
+      d.peeks = d.peeks?.filter((k) => k.from !== i).map((k) => (k.to === i ? { ...k, ok: true } : k));
       this.touch();
       this.scheduleNext();
     }
@@ -330,6 +334,7 @@ export class RoomCore {
       d.ranking = null;
       d.elo = null;
       d.champSaved = false;
+      d.peeks = [];
       this.touch();
     }
     this.broadcast();
@@ -517,6 +522,36 @@ export class RoomCore {
     this.host.schedule(delay);
   }
 
+  /** Un eliminato chiede di vedere le carte di chi gioca ancora. I bot accettano sempre. */
+  askHand(token: string, to: unknown): void {
+    const d = this.data;
+    const from = this.seatOf(token);
+    if (!d.state || from < 0) throw new Error('Non stai giocando');
+    if (d.state.alive[from]) throw new Error('Puoi vedere le carte degli altri solo da eliminato');
+    if (typeof to !== 'number' || !d.state.alive[to]) throw new Error('Quel giocatore non è più in gioco');
+    const peeks = (d.peeks ??= []);
+    if (peeks.some((k) => k.from === from && k.to === to)) return;
+    peeks.push({ from, to, ok: d.seats[to].bot });
+    this.touch();
+    this.broadcast();
+  }
+
+  /** Risposta a una richiesta; con `ok` false si smette anche di mostrarle. */
+  answerHand(token: string, from: unknown, ok: unknown): void {
+    const d = this.data;
+    const to = this.seatOf(token);
+    const peek = d.peeks?.find((k) => k.from === from && k.to === to);
+    if (to < 0 || !peek) return;
+    if (ok === true) peek.ok = true;
+    else {
+      d.peeks = d.peeks!.filter((k) => k !== peek);
+      const text = peek.ok ? 'non ti mostra più le carte' : 'preferisce non mostrarti le carte';
+      this.host.send(d.seats[peek.from].token, { t: 'error', message: `${d.seats[to].name} ${text}` });
+    }
+    this.touch();
+    this.broadcast();
+  }
+
   /** Messaggio di chat di un giocatore, inoltrato a tutta la stanza. */
   say(token: string, textIn: unknown): void {
     const d = this.data;
@@ -543,12 +578,10 @@ export class RoomCore {
 
   /** La chat vista da un giocatore (i token degli altri restano segreti). */
   chatFor(token: string): ServerMessage {
-    const messages = (this.data.chat ?? []).map((m) => ({
-      id: m.id,
-      name: m.name,
-      text: m.text,
-      mine: m.token === token,
-    }));
+    const messages = (this.data.chat ?? []).map((m) => {
+      const seat = this.seatOf(m.token);
+      return { id: m.id, name: m.name, text: m.text, mine: m.token === token, ...(seat >= 0 && { seat }) };
+    });
     return { t: 'chat', messages };
   }
 
@@ -578,11 +611,14 @@ export class RoomCore {
           you: i,
         });
       } else {
+        const { alive } = d.state;
+        const peeks = (d.peeks ?? []).filter((k) => (k.from === i || k.to === i) && !alive[k.from] && alive[k.to]);
+        const shown = peeks.filter((k) => k.from === i && k.ok).map((k) => k.to);
         this.host.send(seat.token, {
           t: 'game',
           code: d.code,
           settings: d.settings,
-          obs: observe(d.state, i),
+          obs: revealHands(observe(d.state, i), d.state, shown),
           names: d.seats.map((p) => (p.away ? `${p.name} (bot)` : p.name)),
           bots: d.seats.map((_, p) => this.botPlays(p)),
           connected: d.seats.map((p, j) => this.botPlays(j) || this.host.isConnected(p.token)),
@@ -590,6 +626,7 @@ export class RoomCore {
           msLeft: d.deadline ? Math.max(0, d.deadline - Date.now()) : null,
           elo: d.elo ?? null,
           champSaved: !!d.champSaved,
+          peeks,
           ...(d.state.phase === 'gameOver' && d.record && { record: d.record }),
         });
       }
@@ -680,6 +717,16 @@ export function handleRoomMessage(
     case 'chat': {
       const [room, token] = need();
       room.say(token, msg.text);
+      return room;
+    }
+    case 'askHand': {
+      const [room, token] = need();
+      room.askHand(token, msg.seat);
+      return room;
+    }
+    case 'answerHand': {
+      const [room, token] = need();
+      room.answerHand(token, msg.seat, msg.ok);
       return room;
     }
     case 'leave': {

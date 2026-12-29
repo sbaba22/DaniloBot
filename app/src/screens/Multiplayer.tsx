@@ -6,6 +6,7 @@ import { Table } from '../components/Table';
 import { RoundSummary } from '../components/RoundSummary';
 import { loadAccount } from '../game/account';
 import { BOT_LEVELS } from '../game/engineClient';
+import { useBubbles } from '../game/useBubbles';
 import { useHint } from '../game/useHint';
 import { SESSION_KEY, inviteLink, useRemoteGame } from '../game/useRemoteGame';
 
@@ -31,6 +32,8 @@ export function Multiplayer({ onExit, onAccount, initialCode = '', championship,
   const { lobby, game } = remote;
 
   const code = (game ?? lobby)?.code;
+  /** Al tavolo i messaggi sono fumetti; con il riepilogo davanti serve l'anteprima. */
+  const atTable = !!game && (game.obs.phase === 'declare' || game.obs.phase === 'play' || !!remote.shownTrick);
 
   const [joining, setJoining] = useState(!!autoJoin && initialCode.length === 4 && loadAccount() !== null);
   const over = game?.obs.phase === 'gameOver';
@@ -65,7 +68,9 @@ export function Multiplayer({ onExit, onAccount, initialCode = '', championship,
       {(lobby || (game && game.obs.phase !== 'gameOver') || remote.busy) && !remote.connected && (
         <div className="toast muted-toast">Connessione al server…</div>
       )}
-      {code && remote.chat && <Chat key={code} messages={remote.chat} onSend={remote.say} />}
+      {code && remote.chat && (
+        <Chat key={code} messages={remote.chat} onSend={remote.say} showPreview={!atTable} />
+      )}
       {game ? (
         <RemoteGame remote={remote} game={game} onExit={exit} />
       ) : lobby ? (
@@ -171,7 +176,7 @@ function Entry({
           <small className="muted">
             Servono almeno {CHAMPIONSHIP_MIN_PLAYERS} persone con account. A fine partita il risultato si aggiunge da
             solo al campionato, e chi non ne fa ancora parte ci entra. I bot non contano.
-            Creando la stanza, chi nel campionato ha attivato le notifiche viene avvisato.
+            Creando la stanza, chi nel campionato ha attivato le notifiche (dalle Impostazioni) viene avvisato.
           </small>
         )}
         <label className="field toggle">
@@ -330,6 +335,11 @@ function RemoteGame({
   const version = `${obs.roundIndex}|${obs.phase}|${obs.toMove}|${obs.completedTricks.length}|${obs.trick.length}`;
   const { hint, request } = useHint(obs, version);
   const isHost = obs.me === host;
+  const bubbles = useBubbles(remote.chat);
+  const peeks = game.peeks ?? [];
+  const mine = peeks.filter((k) => k.from === obs.me);
+  const requests = peeks.filter((k) => k.to === obs.me && !k.ok);
+  const viewers = peeks.filter((k) => k.to === obs.me && k.ok);
   const secondsLeft = useCountdown(game);
   /** Chi ha già scelto di giocare ancora, mentre guardiamo il riepilogo. */
   const again = remote.lobby?.players.filter((p) => !p.waiting).map((p) => p.name) ?? [];
@@ -382,7 +392,30 @@ function RemoteGame({
         hint={{ allowed: settings.hints, ...hint }}
         onRequestHint={request}
         status={status}
+        bubbles={playing || shownTrick ? bubbles : undefined}
+        spectate={{
+          asked: mine.filter((k) => !k.ok).map((k) => k.to),
+          shown: mine.filter((k) => k.ok).map((k) => k.to),
+          onAsk: remote.askHand,
+        }}
+        viewers={viewers.map((k) => ({ name: names[k.from], onStop: () => remote.answerHand(k.from, false) }))}
       />
+
+      {requests.length > 0 && (
+        <div className="hand-request" role="alertdialog" aria-label="Richiesta di vedere le carte">
+          <span>
+            <strong>{names[requests[0].from]}</strong> è fuori e chiede di vedere le tue carte fino a fine partita
+          </span>
+          <div className="row">
+            <button type="button" className="primary grow" onClick={() => remote.answerHand(requests[0].from, true)}>
+              Mostra
+            </button>
+            <button type="button" className="grow" onClick={() => remote.answerHand(requests[0].from, false)}>
+              No
+            </button>
+          </div>
+        </div>
+      )}
 
       {(obs.phase === 'roundOver' || obs.phase === 'gameOver') && !shownTrick && (
         <RoundSummary

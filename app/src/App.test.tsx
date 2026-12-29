@@ -37,10 +37,10 @@ async function playUntilEnd(container: HTMLElement, maxSteps = 20000): Promise<n
       continue;
     }
     // Al massimo un giocatore è segnato di turno, e quando tocca a me sono io.
-    const now = container.querySelectorAll('.turn-chip-now');
+    const now = container.querySelectorAll('.seat-turn');
     expect(now.length).toBeLessThanOrEqual(1);
     if (container.querySelector('.turn-msg, .declare-bar')) {
-      expect(now[0]?.classList.contains('turn-chip-me')).toBe(true);
+      expect(now[0]?.classList.contains('me')).toBe(true);
     }
     const decl = container.querySelector<HTMLButtonElement>('.declare-btn:not([disabled])');
     if (decl) {
@@ -81,8 +81,10 @@ describe('app: partita contro i bot', () => {
       expect(records[0].rounds.length).toBe(rounds + 1);
 
       fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Storico partite' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Storico e statistiche' }));
       expect(screen.getByText(/contro bot/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Statistiche' }));
+      expect(screen.getByText('Partite finite').parentElement!.textContent).toContain('1');
     }, 120_000);
   }
 });

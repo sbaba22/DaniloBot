@@ -114,8 +114,9 @@ classifica del loro campionato (`engine/src/championships.ts`).
 
 ### Notifiche
 
-Chi attiva le notifiche (schermata Campionati) viene avvisato quando qualcuno
+Chi attiva le notifiche (schermata Impostazioni) viene avvisato quando qualcuno
 crea una partita in un suo campionato; toccando l'avviso si entra nella stanza.
+Il tasto "Invia una prova" fa partire una notifica vera verso quel dispositivo.
 Su iPhone serve iOS 16.4 o successivo e l'app aggiunta alla schermata Home.
 Non c'è niente da configurare: le chiavi si creano da sole la prima volta
 (`engine/src/push.ts`). Servono https o `localhost`.
@@ -125,9 +126,20 @@ Non c'è niente da configurare: le chiavi si creano da sole la prima volta
 Nelle stanze multiplayer c'è una chat (tasto 💬), dalla sala d'attesa al
 riepilogo finale: testo libero o frasi rapide, che si cambiano in
 `app/src/game/quickPhrases.ts`. La stanza tiene solo gli ultimi 30 messaggi e
-non li salva nello storico.
+non li salva nello storico. Durante la partita i messaggi compaiono come fumetti
+accanto a chi li manda.
 
-### Storico partite
+### Eliminati
+
+Chi è fuori può chiedere a chi gioca ancora di vedere le sue carte. Se accetta,
+le vede fino a fine partita (o finché l'altro smette di mostrarle). I bot
+accettano sempre. Il server manda le carte solo dopo il consenso.
+
+### Storico e statistiche
+
+Le statistiche personali (`engine/src/stats.ts`) si calcolano dallo storico:
+vittorie, dichiarazioni esatte, errori, andamento per numero di carte e
+confronto con gli amici.
 
 Ogni dispositivo tiene le partite giocate da lì (contro i bot e multiplayer).
 Il server conserva il registro completo di tutte le partite online, ma lo

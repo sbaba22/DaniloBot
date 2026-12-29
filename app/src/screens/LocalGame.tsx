@@ -1,4 +1,5 @@
-import { trickWinner } from '@danilobot/engine';
+import { useState } from 'react';
+import { revealHands, trickWinner } from '@danilobot/engine';
 import { Table } from '../components/Table';
 import { RoundSummary } from '../components/RoundSummary';
 import { HUMAN, LocalGameConfig, useLocalGame } from '../game/useLocalGame';
@@ -16,6 +17,9 @@ export function LocalGame({
   const game = useLocalGame(config);
   const { state, obs, names, shownTrick, myTurn, version } = game;
   const { hint, request } = useHint(obs, version);
+
+  /** Da eliminato: i bot mostrano sempre le carte a chi le chiede. */
+  const [shown, setShown] = useState<number[]>([]);
 
   let status: string | undefined;
   if (shownTrick) {
@@ -35,7 +39,7 @@ export function LocalGame({
       </header>
 
       <Table
-        obs={obs}
+        obs={obs.alive[HUMAN] ? obs : revealHands(obs, state, shown)}
         names={names}
         shownTrick={shownTrick}
         myTurn={myTurn}
@@ -43,6 +47,7 @@ export function LocalGame({
         hint={{ allowed: config.hints, ...hint }}
         onRequestHint={request}
         status={status}
+        spectate={{ asked: [], shown, onAsk: (p) => setShown([...shown, p]) }}
       />
 
       {(state.phase === 'roundOver' || state.phase === 'gameOver') && !shownTrick && (

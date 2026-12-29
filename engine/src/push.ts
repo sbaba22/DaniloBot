@@ -210,6 +210,21 @@ export class PushService {
     return results.filter(Boolean).length;
   }
 
+  /** Notifica di prova a un dispositivo dell'account; se non parte, spiega perché. */
+  async test(username: string, endpoint: unknown): Promise<void> {
+    const s =
+      typeof endpoint === 'string' ? await this.store.get<StoredSubscription>(await subscriptionKey(endpoint)) : undefined;
+    const retry = 'disattiva e riattiva le notifiche';
+    if (!s || s.username !== username) throw new AccountError(`Questo dispositivo non risulta attivo: ${retry}`);
+    const ok = await this.sendTo(s, {
+      title: 'Le notifiche funzionano!',
+      body: 'Ti avviseremo così quando qualcuno apre una partita.',
+      url: '/',
+      tag: 'prova',
+    });
+    if (!ok) throw new AccountError(`Il servizio del telefono ha rifiutato la notifica: ${retry}`, 502);
+  }
+
   private async sendTo(s: StoredSubscription, message: PushMessage): Promise<boolean> {
     const { status } = await this.post(s.endpoint, {
       method: 'POST',
@@ -254,6 +269,7 @@ export const PUSH_PATH = '/api/push';
  * API delle notifiche:
  * - GET  /api/push                  chiave pubblica del server
  * - POST /api/push {subscription}   attiva su questo dispositivo (serve l'accesso)
+ * - POST /api/push {test}           manda una notifica di prova a questo dispositivo (serve l'accesso)
  * - POST /api/push {remove}         disattiva (chi conosce l'indirizzo è il dispositivo stesso)
  */
 export async function handlePushRequest(
@@ -283,6 +299,10 @@ export async function handlePushRequest(
     }
     const me = await accounts.bySession((request.headers.get('authorization') ?? '').replace(/^Bearer /, ''));
     if (!me) throw new AccountError('Accedi al tuo account per ricevere le notifiche', 401);
+    if (body.test !== undefined) {
+      await push.test(me.username, body.test);
+      return reply({});
+    }
     // I servizi push vogliono un indirizzo https di chi manda: basta quello del sito.
     const { protocol, origin } = new URL(request.url);
     await push.subscribe(me.username, body.subscription, protocol === 'https:' ? origin : 'https://localhost');

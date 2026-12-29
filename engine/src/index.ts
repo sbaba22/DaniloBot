@@ -15,3 +15,4 @@ export * from './elo';
 export * from './accounts';
 export * from './championships';
 export * from './push';
+export * from './stats';

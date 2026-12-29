@@ -98,7 +98,7 @@ export function useRemoteGame() {
         break;
       case 'game': {
         // A partita finita il server manda il registro: resta nello storico di questo dispositivo.
-        if (msg.record) saveRecord(msg.record);
+        if (msg.record) saveRecord({ ...msg.record, me: msg.obs.me });
         markLobby(null);
         const prev = gameRef.current;
         if (
@@ -248,6 +248,8 @@ export function useRemoteGame() {
     move: (move: Move) => send({ t: 'move', move }),
     nextRound: () => send({ t: 'nextRound' }),
     say: (text: string) => send({ t: 'chat', text }),
+    askHand: (seat: number) => send({ t: 'askHand', seat }),
+    answerHand: (seat: number, ok: boolean) => send({ t: 'answerHand', seat, ok }),
     /** Un'altra partita nella stessa stanza; se nel frattempo il posto è andato perso, si rientra. */
     playAgain: () => {
       if (!game) return;

@@ -92,6 +92,25 @@ describe('notifiche push', () => {
     expect([...data.keys()].filter((x) => x.startsWith('push:'))).toHaveLength(3);
   });
 
+  it('notifica di prova: solo ai propri dispositivi, e dice se non parte', async () => {
+    const { store } = memoryStore();
+    let status = 201;
+    const posts: string[] = [];
+    const push = new PushService(store, async (url) => {
+      posts.push(url);
+      return { status };
+    });
+    await push.subscribe('Anna', device(1), 'https://gioco.example');
+    await push.test('Anna', device(1).endpoint);
+    expect(posts).toEqual([device(1).endpoint]);
+    await expect(push.test('Bruno', device(1).endpoint)).rejects.toThrow('non risulta attivo');
+    status = 403;
+    await expect(push.test('Anna', device(1).endpoint)).rejects.toThrow('rifiutato');
+    status = 410;
+    await expect(push.test('Anna', device(1).endpoint)).rejects.toThrow('rifiutato');
+    await expect(push.test('Anna', device(1).endpoint)).rejects.toThrow('non risulta attivo');
+  });
+
   it("API: serve l'accesso e si accettano solo i servizi push veri", async () => {
     const { data, store } = memoryStore();
     const accounts = new AccountService(store);

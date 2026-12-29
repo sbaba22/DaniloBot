@@ -73,6 +73,11 @@ export function observe(state: GameState, me: number): Observation {
   };
 }
 
+/** Aggiunge le mani di questi posti: per un eliminato a cui le hanno mostrate. */
+export function revealHands(obs: Observation, state: GameState, seats: number[]): Observation {
+  return { ...obs, knownHands: obs.knownHands.map((h, p) => (seats.includes(p) ? state.hands[p].slice() : h)) };
+}
+
 export function legalMovesObs(obs: Observation): Move[] {
   if (obs.toMove !== obs.me) return [];
   if (obs.phase === 'declare') {

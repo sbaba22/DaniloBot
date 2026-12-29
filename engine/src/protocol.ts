@@ -2,7 +2,8 @@
  * Messaggi tra app e server nel multiplayer (via WebSocket, in JSON).
  *
  * Il server tiene lo stato completo della partita e invia a ogni giocatore
- * solo la sua Observation: nessuno riceve le carte altrui.
+ * solo la sua Observation: nessuno riceve le carte altrui, tranne gli eliminati
+ * a cui un giocatore ha accettato di mostrarle.
  *
  * Connessione: il client si collega a /ws?room=CODICE. Per creare una stanza
  * chiede prima un codice libero con GET /api/new-room, poi invia 'create'.
@@ -49,6 +50,16 @@ export interface ChatMessage {
   text: string;
   /** Scritto da chi lo riceve. */
   mine: boolean;
+  /** Posto al tavolo di chi l'ha scritto (assente se è uscito). */
+  seat?: number;
+}
+
+/** Un eliminato (`from`) chiede di vedere le carte di chi gioca ancora (`to`). Sono posti al tavolo. */
+export interface Peek {
+  from: number;
+  to: number;
+  /** false = in attesa di risposta. */
+  ok: boolean;
 }
 
 export type ClientMessage =
@@ -63,6 +74,10 @@ export type ClientMessage =
   /** A partita finita: torna in sala d'attesa per giocarne un'altra. */
   | { t: 'again' }
   | { t: 'chat'; text: string }
+  /** Da eliminato: chiede di vedere le carte del giocatore in quel posto. */
+  | { t: 'askHand'; seat: number }
+  /** Risponde a chi l'ha chiesto; `ok: false` serve anche per smettere di mostrarle. */
+  | { t: 'answerHand'; seat: number; ok: boolean }
   | { t: 'leave' };
 
 export type ServerMessage =
@@ -84,6 +99,8 @@ export type ServerMessage =
       elo: EloChange[] | null;
       /** La partita finita è stata aggiunta al suo campionato. */
       champSaved?: boolean;
+      /** Richieste di vedere le carte, fatte o ricevute da chi legge. */
+      peeks?: Peek[];
       /** Registro completo, a partita finita: ogni giocatore lo salva nel suo storico. */
       record?: GameRecord;
     }

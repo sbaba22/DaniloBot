@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { GameRecord } from '@danilobot/engine';
 import { fetchMyRecords, loadAccount } from '../game/account';
 import { deleteRecord, loadRecords } from '../game/records';
+import { Stats } from './Stats';
 
 /**
  * Storico: le partite salvate su questo dispositivo (contro i bot e
@@ -10,6 +11,7 @@ import { deleteRecord, loadRecords } from '../game/records';
  */
 export function Records({ onBack }: { onBack: () => void }) {
   const account = loadAccount();
+  const [tab, setTab] = useState<'games' | 'stats'>('games');
   const [records, setRecords] = useState<GameRecord[]>(loadRecords);
   const [online, setOnline] = useState<{ status: 'off' | 'loading' | 'ok' | 'error'; list: GameRecord[] }>({
     status: account ? 'loading' : 'off',
@@ -44,8 +46,16 @@ export function Records({ onBack }: { onBack: () => void }) {
         <button type="button" className="link" onClick={onBack}>
           ← Indietro
         </button>
-        <h2>Storico partite</h2>
+        <h2>Storico e statistiche</h2>
       </header>
+      <div className="segmented">
+        <button type="button" className={tab === 'games' ? 'active' : ''} onClick={() => setTab('games')}>
+          Partite
+        </button>
+        <button type="button" className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
+          Statistiche
+        </button>
+      </div>
       <p className="muted">
         {account
           ? `Le partite giocate su questo dispositivo e quelle online dell'account ${account.username}.`
@@ -53,32 +63,35 @@ export function Records({ onBack }: { onBack: () => void }) {
       </p>
       {online.status === 'loading' && <p className="muted">Carico le partite online…</p>}
       {online.status === 'error' && <p className="muted">Partite online non disponibili ora (sei offline?).</p>}
-      {all.length === 0 && online.status !== 'loading' && <p className="muted">Nessuna partita ancora.</p>}
-      {all.length > 0 && (
+      {tab === 'stats' && <Stats records={all} username={account?.username ?? null} />}
+      {tab === 'games' && all.length === 0 && online.status !== 'loading' && <p className="muted">Nessuna partita ancora.</p>}
+      {tab === 'games' && all.length > 0 && (
         <button type="button" onClick={exportJson}>
           Esporta (JSON)
         </button>
       )}
-      <ul className="records">
-        {all.map((r) => (
-          <RecordItem key={r.id} r={r}>
-            {localIds.has(r.id) && (
-              <button
-                type="button"
-                className="link danger"
-                onClick={() => {
-                  if (confirm('Eliminare questa partita dallo storico di questo dispositivo?')) {
-                    deleteRecord(r.id);
-                    setRecords(loadRecords());
-                  }
-                }}
-              >
-                Elimina
-              </button>
-            )}
-          </RecordItem>
-        ))}
-      </ul>
+      {tab === 'games' && (
+        <ul className="records">
+          {all.map((r) => (
+            <RecordItem key={r.id} r={r}>
+              {localIds.has(r.id) && (
+                <button
+                  type="button"
+                  className="link danger"
+                  onClick={() => {
+                    if (confirm('Eliminare questa partita dallo storico di questo dispositivo?')) {
+                      deleteRecord(r.id);
+                      setRecords(loadRecords());
+                    }
+                  }}
+                >
+                  Elimina
+                </button>
+              )}
+            </RecordItem>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

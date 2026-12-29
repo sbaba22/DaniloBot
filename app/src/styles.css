@@ -8,6 +8,7 @@
   --danger: #e2735f;
   --card: #fdfaf2;
   --radius: 12px;
+  --app-w: 560px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
   background: var(--felt-dark);
@@ -59,7 +60,7 @@ button.link.danger {
 }
 
 .app {
-  max-width: 560px;
+  max-width: var(--app-w);
   margin: 0 auto;
   min-height: 100dvh;
   padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
@@ -297,119 +298,162 @@ button.card:disabled {
   padding: 6px 0;
   color: var(--muted);
 }
+/*
+ * Le misure di posti e carte stanno tutte qui: le posizioni attorno al tavolo
+ * (LAYOUTS in Table.tsx) sono scelte perché con queste nulla si sovrapponga.
+ */
 .table {
+  --seat-w: min(112px, 30vw);
+  --seat-h: 138px;
+  --back-w: 32px;
+  --back-h: 46px;
+  --card-w: 56px;
+  --card-h: 82px;
+  --hand-w: 84px;
+  --hand-h: 124px;
+  --board-min: 380px;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
-.opponents {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-}
-.seat {
-  background: rgba(0, 0, 0, 0.18);
-  border: 2px solid transparent;
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  transition: border-color 0.2s;
-}
-.seat-turn {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.25), 0 0 16px rgba(242, 193, 78, 0.35);
-  background: rgba(242, 193, 78, 0.08);
-}
-.turn-tag {
-  font-size: 0.7rem;
-  font-weight: 700;
-  background: var(--accent);
-  color: var(--felt-dark);
-  border-radius: 999px;
-  padding: 1px 7px;
-  animation: turn-pulse 1.4s ease-in-out infinite;
-}
-@keyframes turn-pulse {
-  50% {
-    opacity: 0.55;
+/* Schermi bassi (per esempio il telefono con la barra del browser). */
+@media (max-height: 740px) {
+  .table {
+    --hand-w: 68px;
+    --hand-h: 100px;
+    --board-min: 370px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .turn-tag {
-    animation: none;
+/* Computer: il tavolo si allarga. */
+@media (min-width: 800px) {
+  :root:has(.game) {
+    --app-w: 760px;
   }
+}
+@media (min-width: 800px) and (min-height: 960px) {
+  .table {
+    --seat-w: 160px;
+    --seat-h: 178px;
+    --back-w: 44px;
+    --back-h: 64px;
+    --card-w: 76px;
+    --card-h: 111px;
+    --hand-w: 100px;
+    --hand-h: 147px;
+    --board-min: 480px;
+  }
+}
+.table .card-sm {
+  width: var(--back-w);
+  height: var(--back-h);
+}
+.table .card-md {
+  width: var(--card-w);
+  height: var(--card-h);
+}
+.table .card-lg {
+  width: var(--hand-w);
+  height: var(--hand-h);
+}
+.table .card-md .card-index {
+  font-size: 1rem;
+}
+.table .card-lg .card-index {
+  font-size: 1.2rem;
 }
 
-/* Ordine del giro in corso: chip numerate, quella di turno evidenziata. */
-.turn-order {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.table-info {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.table-info strong {
+  color: var(--ink);
+  font-size: 1.1rem;
+}
+
+.board {
+  position: relative;
+  isolation: isolate; /* le carte non devono finire sopra finestre e chat */
+  flex: 1;
+  min-height: var(--board-min);
+}
+.board-top {
+  position: absolute;
+  inset: 24px 26px 0;
+  border: 8px solid #5b3a1e;
+  border-radius: 46%;
+  background: radial-gradient(ellipse, #23804a, var(--felt) 75%);
+  box-shadow:
+    inset 0 0 18px rgba(0, 0, 0, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+}
+.board-arrow {
+  position: absolute;
+  display: flex;
+  color: var(--accent);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+
+.seat {
+  position: absolute;
+  width: var(--seat-w);
+  height: var(--seat-h);
+  background: var(--felt-dark);
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: var(--radius);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.2s;
+}
+.seat-turn,
+.seat-winner {
+  border-color: var(--accent);
+}
+.seat-turn {
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.35), 0 0 18px rgba(242, 193, 78, 0.5);
+}
+.seat-out {
+  height: auto;
+  opacity: 0.55;
+}
+.seat-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+  line-height: 18px;
+  display: flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  font-size: 0.85rem;
+  min-width: 0;
 }
-.turn-order-title {
-  color: var(--muted);
-  margin-right: 4px;
+.seat-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.turn-chip {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px 3px 4px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.2);
-  border: 2px solid transparent;
-}
-.turn-sep {
-  color: var(--muted);
-}
-.turn-chip-pos {
+.seat-pos {
+  flex: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.2);
 }
-.turn-chip-me .turn-chip-name {
-  font-weight: 700;
-}
-.turn-chip-done {
-  opacity: 0.55;
-}
-.turn-chip-done-label {
-  color: var(--muted);
-}
-.turn-chip-now {
-  border-color: var(--accent);
-  background: rgba(242, 193, 78, 0.18);
-  opacity: 1;
-}
-.turn-chip-now .turn-chip-pos {
+.seat-turn .seat-pos {
   background: var(--accent);
   color: var(--felt-dark);
 }
-.seat-out {
-  opacity: 0.45;
-}
-.seat-name {
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .badge {
+  flex: none;
   font-size: 0.7rem;
+  line-height: 16px;
   background: var(--ink);
   color: var(--felt-dark);
   border-radius: 4px;
@@ -419,104 +463,286 @@ button.card:disabled {
 .lives {
   color: #ef5b5b;
   letter-spacing: 2px;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
+  line-height: 15px;
 }
 .lives .out {
   color: var(--muted);
   letter-spacing: 0;
   font-size: 0.8rem;
 }
-.seat-stats {
-  display: flex;
-  gap: 10px;
-  font-size: 0.85rem;
-  color: var(--muted);
+.turn-tag {
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--felt-dark);
+  border-radius: 999px;
+  padding: 1px 8px;
+  animation: turn-pulse 1.4s ease-in-out infinite;
 }
-.seat-cards {
-  display: flex;
+@keyframes turn-pulse {
+  50% {
+    opacity: 0.55;
+  }
 }
-/* Dorsi sovrapposti per stare su una riga anche con 6 carte. */
-.seat-cards .card + .card {
-  margin-left: -14px;
+@media (prefers-reduced-motion: reduce) {
+  .turn-tag,
+  .trick-card {
+    animation: none;
+  }
 }
 
-.trick-area {
+/* Fumetti della chat: sopra il posto di chi parla, senza uscire dallo schermo. */
+.bubble {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% - 22px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 180px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: var(--card);
+  color: #22301f;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: bubble-in 0.15s ease-out;
+}
+.bubble span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.bubble::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top-color: var(--card);
+}
+.seat-left .bubble,
+.me > .bubble {
+  left: 0;
+  transform: none;
+}
+.seat-right .bubble {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.seat-left .bubble::after,
+.me > .bubble::after {
+  left: 24px;
+}
+.seat-right .bubble::after {
+  left: auto;
+  right: 18px;
+}
+.me > .bubble {
+  left: 10px;
+  bottom: calc(100% - 6px);
+  max-width: 260px;
+}
+.seat-talking {
+  z-index: 200; /* sopra le carte giocate (vedi trick-slot) */
+}
+.seat-out.seat-talking {
+  opacity: 1;
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Eliminati che guardano le carte di chi gioca. */
+.spectator {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.viewer {
+  display: block;
+  padding: 2px 0;
+  font-size: 0.85rem;
+}
+.hand-request {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  width: min(92vw, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--felt-dark);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+}
+
+/* Prese dichiarate e fatte: devono leggersi a colpo d'occhio. */
+.stats {
+  display: flex;
+  gap: 4px;
+}
+.stat {
   flex: 1;
-  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 6px;
+  padding: 2px 0;
+  background: rgba(255, 255, 255, 0.08);
+}
+.stat-label {
+  font-size: 0.65rem;
+  line-height: 11px;
+  color: var(--muted);
+}
+.stat strong {
+  font-size: 1.5rem;
+  line-height: 24px;
+}
+.stat-declared strong {
+  color: var(--accent);
+}
+
+.seat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* Round da 1 carta: la carta scoperta è grande, con i numeri accanto. */
+.seat-one .seat-body {
+  flex-direction: row-reverse;
+}
+.seat-one .stats {
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.seat-one .stat {
+  justify-content: center;
+}
+.seat-one .fan {
+  flex: none;
+  width: var(--card-w);
+  height: var(--card-h);
+}
+
+/* Carte affiancate che si sovrappongono solo quanto serve per stare in riga. */
+.fan {
+  --step: calc(var(--back-w) - 6px);
+  --last: var(--back-w);
+  display: flex;
+  justify-content: center;
+}
+.fan-slot {
+  flex: 0 1 var(--step);
+  min-width: 0;
+}
+.fan-slot:last-child {
+  flex: 0 0 var(--last);
+}
+.seat-one .fan {
+  --last: var(--card-w);
+}
+
+.trick-cards {
+  position: absolute;
+  inset: calc(var(--seat-h) + 4px) var(--seat-w) 10px;
+}
+.board-3 .trick-cards {
+  top: 0;
+}
+.trick-empty {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  border-radius: 50%/30%;
-  background: rgba(0, 0, 0, 0.12);
-  padding: 12px;
-}
-.trick-info {
-  font-size: 0.85rem;
+  gap: 2px;
+  text-align: center;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
-.trick-cards {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
-  min-height: 90px;
-  align-items: center;
-}
-.trick-empty,
-.trick-status {
-  color: var(--muted);
+.trick-empty strong {
+  color: var(--ink);
+  font-size: 1.1rem;
 }
 .trick-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  animation: drop 0.18s ease-out;
+  position: absolute;
 }
-.trick-player {
-  font-size: 0.75rem;
-  color: var(--muted);
+.trick-card {
+  animation: drop 0.22s ease-out;
 }
 .trick-winner .card {
-  outline: 3px solid var(--accent);
-}
-.trick-winner .trick-player {
-  color: var(--accent);
-  font-weight: 600;
+  outline: 4px solid var(--accent);
 }
 @keyframes drop {
   from {
-    transform: translateY(-10px);
+    transform: translate(var(--from-x), var(--from-y));
     opacity: 0;
   }
 }
 
 .me {
+  position: relative;
   background: rgba(0, 0, 0, 0.22);
   border: 2px solid transparent;
   border-radius: var(--radius);
-  padding: 10px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.me.seat-turn {
+  border-color: var(--accent);
+  background: rgba(242, 193, 78, 0.08);
+}
+.me.seat-winner {
+  border-color: var(--accent);
 }
 .me-info {
   display: flex;
   gap: 12px;
   align-items: center;
-  flex-wrap: wrap;
-  font-size: 0.9rem;
+  justify-content: space-between;
+}
+.me-name {
+  min-width: 0;
+}
+.me-name .seat-name {
+  font-size: 1rem;
+}
+.me-info .stat {
+  flex: none;
+  width: 60px;
 }
 .hand {
-  display: flex;
-  gap: 6px;
-  justify-content: center;
-  flex-wrap: wrap;
-  min-height: 96px;
-  align-items: flex-end;
+  --step: calc(var(--hand-w) + 6px);
+  --last: var(--hand-w);
+  min-height: var(--hand-h);
+}
+.hand[hidden] {
+  display: none;
 }
 .hidden-card {
   display: flex;
@@ -525,22 +751,35 @@ button.card:disabled {
   color: var(--muted);
   font-size: 0.9rem;
 }
-.declare-bar {
+.me-action {
+  min-height: 78px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  align-items: center;
-}
-.declare-buttons {
-  display: flex;
+  justify-content: center;
   gap: 6px;
-  flex-wrap: wrap;
+}
+.me-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 28px;
+}
+.status {
+  text-align: center;
+  font-size: 1.05rem;
+  color: var(--muted);
+}
+.declare-bar {
+  display: flex;
+  gap: 5px;
   justify-content: center;
 }
 .declare-btn {
-  width: 48px;
-  height: 48px;
-  font-size: 1.2rem;
+  flex: 1 1 0;
+  max-width: 52px;
+  height: 44px;
+  font-size: 1.3rem;
   font-weight: 700;
   padding: 0;
 }
@@ -551,12 +790,10 @@ button.card:disabled {
   text-align: center;
   color: var(--accent);
 }
-.hint {
-  display: flex;
-  justify-content: center;
-}
 .hint-btn {
-  width: 100%;
+  flex: none;
+  padding: 3px 10px;
+  font-size: 0.9rem;
 }
 .hint-list {
   list-style: none;
@@ -664,6 +901,37 @@ button.card:disabled {
 .summary tr.lost td:nth-child(4) {
   color: var(--danger);
   font-weight: 700;
+}
+
+/* ---------- Statistiche ---------- */
+.stat-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+}
+.stat-tile {
+  gap: 4px;
+}
+.stat-tile dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.stat-tile dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.stat-tile strong {
+  font-size: 1.8rem;
+}
+.stat-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
 }
 
 /* ---------- Storico ---------- */
@@ -912,7 +1180,7 @@ button.link.inline {
 .chat-btn {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 4px);
-  right: max(12px, calc(50vw - 268px));
+  right: max(12px, calc(50vw - var(--app-w) / 2 + 12px));
   z-index: 12;
   width: 42px;
   height: 38px;
@@ -934,7 +1202,7 @@ button.link.inline {
 .chat-preview {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 48px);
-  right: max(12px, calc(50vw - 268px));
+  right: max(12px, calc(50vw - var(--app-w) / 2 + 12px));
   z-index: 12;
   max-width: min(75vw, 340px);
   padding: 8px 12px;

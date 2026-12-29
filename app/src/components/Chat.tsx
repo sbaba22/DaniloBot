@@ -5,7 +5,16 @@ import { QUICK_PHRASES } from '../game/quickPhrases';
 const PREVIEW_MS = 4000;
 
 /** Chat della stanza: tasto con i non letti, anteprima dell'ultimo messaggio e pannello dal basso. */
-export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (text: string) => boolean }) {
+export function Chat({
+  messages,
+  onSend,
+  showPreview = true,
+}: {
+  messages: ChatMessage[];
+  onSend: (text: string) => boolean;
+  /** false quando i messaggi compaiono già come fumetti al tavolo. */
+  showPreview?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const last = messages.at(-1);
@@ -52,7 +61,7 @@ export function Chat({ messages, onSend }: { messages: ChatMessage[]; onSend: (t
         {unread > 0 && <span className="chat-unread">{unread}</span>}
       </button>
 
-      {preview && !open && (
+      {preview && !open && showPreview && (
         <button type="button" className="chat-preview" onClick={() => setOpen(true)}>
           <strong>{preview.name}</strong> {preview.text}
         </button>
