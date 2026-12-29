@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { CHAT_MAX_LENGTH, ChatMessage } from '@danilobot/engine';
-import { QUICK_PHRASES } from '../game/quickPhrases';
+import { loadPhrases } from '../game/quickPhrases';
 
 const PREVIEW_MS = 4000;
 
@@ -17,6 +17,7 @@ export function Chat({
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const [phrases] = useState(loadPhrases);
   const last = messages.at(-1);
   // I messaggi arrivati prima di entrare contano come già letti.
   const [seen, setSeen] = useState(last?.id ?? 0);
@@ -92,7 +93,7 @@ export function Chat({
               ))}
             </ul>
             <div className="chips chat-quick">
-              {QUICK_PHRASES.map((p) => (
+              {phrases.map((p) => (
                 <button key={p} type="button" onClick={() => onSend(p) && setOpen(false)}>
                   {p}
                 </button>

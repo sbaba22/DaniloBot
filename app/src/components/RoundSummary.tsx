@@ -1,5 +1,8 @@
-import type { EloChange, Observation } from '@danilobot/engine';
-import type { ReactNode } from 'react';
+import { type EloChange, type Observation, skillStats } from '@danilobot/engine';
+import { type ReactNode, useEffect, useState } from 'react';
+import { loadAccount } from '../game/account';
+import { loadRecords } from '../game/records';
+import { type Unlock, newUnlocks, saveUnlocks } from '../game/unlocks';
 
 /** Riepilogo di fine round / fine partita. */
 export function RoundSummary({
@@ -66,8 +69,35 @@ export function RoundSummary({
           </ol>
         )}
         {note}
+        {over && <NewUnlocks rated={!!elo} />}
         <div className="modal-actions">{children}</div>
       </div>
+    </div>
+  );
+}
+
+/** Dorsi e tavoli sbloccati con questa partita (già salvata nello storico del dispositivo). */
+function NewUnlocks({ rated }: { rated: boolean }) {
+  const [unlocks, setUnlocks] = useState<Unlock[]>([]);
+  // L'Elo arriva poco dopo la fine: a quel punto si ricontrolla.
+  useEffect(() => {
+    const found = newUnlocks(skillStats(loadRecords(), loadAccount()?.username ?? null));
+    if (found.length === 0) return;
+    saveUnlocks(found.map((u) => u.key));
+    setUnlocks((old) => [...old, ...found]);
+  }, [rated]);
+  if (unlocks.length === 0) return null;
+  return (
+    <div className="unlocks">
+      <strong>🎁 Hai sbloccato</strong>
+      <ul>
+        {unlocks.map(({ key, kind, item }) => (
+          <li key={key}>
+            {kind === 'felt' ? 'Tavolo' : 'Dorso'} {item.label} {item.emblem}
+          </li>
+        ))}
+      </ul>
+      <small className="muted">Lo trovi in Personalizza.</small>
     </div>
   );
 }

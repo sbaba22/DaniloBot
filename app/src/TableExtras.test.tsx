@@ -37,6 +37,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('le carte coperte hanno il dorso scelto dal loro giocatore, non il mio', () => {
+  store.set('danilobot.back.v1', 'verde');
+  const obs = observe(newGame(4, mulberry32(1), { dealer: 3 }), 0);
+  const { container } = render(<Table {...base} obs={obs} myTurn={false} backs={['verde', 'fulmine', null, 'blu']} />);
+  const backs = [...container.querySelectorAll('.seat')].map((s) => s.querySelector('.card-back')!.className);
+  expect(backs.map((c) => /back-(?!back)(\w+)$/.exec(c)?.[1])).toEqual(['fulmine', 'classico', 'blu']);
+});
+
 it('vibra una volta quando arriva il mio turno, se non è disattivata', () => {
   const obs = observe(newGame(4, mulberry32(1), { dealer: 3 }), 0);
   const { rerender } = render(<Table {...base} obs={obs} myTurn={false} />);
@@ -48,6 +56,20 @@ it('vibra una volta quando arriva il mio turno, se non è disattivata', () => {
   rerender(<Table {...base} obs={obs} myTurn={false} />);
   rerender(<Table {...base} obs={obs} myTurn />);
   expect(vibrate).toHaveBeenCalledTimes(1);
+});
+
+it('a presa finita le carte volano verso il posto di chi ha vinto', () => {
+  const obs = observe(newGame(4, mulberry32(1), { dealer: 3 }), 0);
+  const trick = [10, 39, 5, 6].map((card, player) => ({ player, card, aceHigh: false }));
+  const { container, rerender } = render(<Table {...base} obs={{ ...obs, trick }} myTurn={false} />);
+  expect(container.querySelector('.trick-collect')).toBeNull();
+  for (const winner of [1, 2, 0]) {
+    const shown = trick.map((t) => ({ ...t, player: (t.player + winner + 3) % 4 }));
+    rerender(<Table {...base} obs={obs} shownTrick={shown} myTurn={false} />);
+    const to = container.querySelector<HTMLElement>('.trick-collect')!.style.getPropertyValue('--to-x');
+    expect(container.querySelector('.seat-winner')!.textContent).toContain(NAMES[winner]);
+    expect(to.startsWith(winner === 1 ? 'calc(0%' : winner === 2 ? 'calc(50%' : '50%')).toBe(true);
+  }
 });
 
 it('i messaggi nuovi sono fumetti vicino a chi li manda, poi spariscono', () => {

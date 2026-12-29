@@ -90,6 +90,21 @@ describe('campionati: inserimento di una partita', () => {
     });
   });
 
+  it('concluso: si vede chi ha vinto e non si possono aggiungere partite', async () => {
+    champ.closed = { at: '2026-12-29T10:00:00Z', wonBy: ['anna'] };
+    try {
+      render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={() => {}} initialCode="ABC234" />);
+      expect(await screen.findByText(/Vince anna/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Gioca una partita' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Partite' }));
+      expect(screen.queryByRole('button', { name: '+ Partita dal vivo' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Impostazioni' }));
+      expect(screen.getByRole('button', { name: 'Riapri il campionato' })).toBeTruthy();
+    } finally {
+      delete champ.closed;
+    }
+  });
+
   it("si sceglie una partita giocata nell'app: contano solo gli account", async () => {
     champAction.mockClear();
     render(<Championships onBack={() => {}} onAccount={() => {}} onPlay={() => {}} initialCode="ABC234" />);

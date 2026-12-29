@@ -1,6 +1,7 @@
 import { CSSProperties, useState } from 'react';
 import {
   ACE_OF_COINS,
+  BACKS,
   Move,
   MoveStats,
   Observation,
@@ -37,6 +38,8 @@ interface TableProps {
   status?: string;
   /** Fumetti della chat, per posto. */
   bubbles?: Record<number, string>;
+  /** Dorso scelto da ogni giocatore; i bot (null) hanno quello classico. */
+  backs?: (string | null)[];
   /** Da eliminato: a chi ho chiesto di vedere le carte e chi ha accettato. */
   spectate?: { asked: number[]; shown: number[]; onAsk: (player: number) => void };
   /** Eliminati che vedono le mie carte. */
@@ -111,6 +114,17 @@ const LAYOUTS: Record<number, { seats: Point[]; cards: Point[]; arrows: [x: numb
 
 /** Posiziona un elemento in percentuale senza farlo mai uscire dal contenitore. */
 const at = ([x, y]: Point): CSSProperties => ({ left: `${x}%`, top: `${y}%`, transform: `translate(-${x}%, -${y}%)` });
+
+/** Verso dove volano le carte prese: il centro del posto di chi vince, o in basso verso di me (null). */
+function flyTo(seat: Point | null): CSSProperties {
+  if (!seat) return { '--to-x': '50%', '--to-y': 'calc(100% + 80px)' } as CSSProperties;
+  // Dalle percentuali del tavolo (posti) a quelle dell'area delle carte, più stretta: vedi .trick-cards.
+  const [x, y] = [seat[0] / 100, seat[1] / 100];
+  return {
+    '--to-x': `calc(${seat[0]}% + var(--seat-w) * ${x - 0.5})`,
+    '--to-y': `calc(${seat[1]}% + (var(--trick-top) + var(--trick-bottom) - var(--seat-h)) * ${y} + var(--seat-h) / 2 - var(--trick-top))`,
+  } as CSSProperties;
+}
 
 function Stats({ declared, won }: { declared: number | null; won: number }) {
   return (
@@ -191,6 +205,7 @@ export function Table({
   onRequestHint,
   status,
   bubbles = {},
+  backs,
   spectate,
   viewers = [],
 }: TableProps) {
@@ -290,7 +305,7 @@ export function Table({
                   <div className="fan">
                     {Array.from({ length: obs.handSizes[p] }, (_, k) => (
                       <div key={k} className="fan-slot">
-                        <Card card={known?.[k] ?? null} size={known ? 'md' : 'sm'} />
+                        <Card card={known?.[k] ?? null} size={known ? 'md' : 'sm'} back={backs?.[p] ?? BACKS[0].id} />
                       </div>
                     ))}
                   </div>
@@ -302,7 +317,10 @@ export function Table({
           );
         })}
 
-        <div className="trick-cards">
+        <div
+          className={`trick-cards${trickWinnerPlayer !== null ? ' trick-collect' : ''}`}
+          style={trickWinnerPlayer !== null ? flyTo(layout.seats[seats.indexOf(trickWinnerPlayer)] ?? null) : undefined}
+        >
           {trick.length === 0 && inRound && order.length > 0 && (
             <div className="trick-empty">
               <strong>

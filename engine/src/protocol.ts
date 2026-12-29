@@ -63,9 +63,10 @@ export interface Peek {
 }
 
 export type ClientMessage =
-  | { t: 'create'; name: string; settings: RoomSettings; session?: string }
-  | { t: 'join'; name: string; session?: string }
-  | { t: 'rejoin'; token: string }
+  /** `back`: il dorso scelto per le proprie carte (vedi cosmetics.ts). */
+  | { t: 'create'; name: string; settings: RoomSettings; session?: string; back?: string }
+  | { t: 'join'; name: string; session?: string; back?: string }
+  | { t: 'rejoin'; token: string; back?: string }
   | { t: 'start' }
   /** L'host cambia il numero di giocatori al tavolo, in sala d'attesa. */
   | { t: 'players'; numPlayers: number }
@@ -92,6 +93,8 @@ export type ServerMessage =
       /** Posti giocati da un bot, anche solo finché il giocatore non rientra. */
       bots: boolean[];
       connected: boolean[];
+      /** Dorso scelto da ogni giocatore; null per i bot. */
+      backs?: (string | null)[];
       host: number;
       /** Tempo rimasto per la mossa (o per il prossimo round), solo nelle classificate. */
       msLeft: number | null;

@@ -9,10 +9,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         importScripts: ['/push-sw.js'],
-        // Le immagini dei mazzi non sono nel precache: si scaricano solo per il mazzo scelto.
+        // Le immagini di mazzi e dorsi non sono nel precache: si scaricano solo quando servono.
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/decks/'),
+            urlPattern: ({ url }) => url.pathname.startsWith('/decks/') || url.pathname.startsWith('/backs/'),
             handler: 'CacheFirst',
             options: { cacheName: 'decks', expiration: { maxEntries: 200 } },
           },

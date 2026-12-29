@@ -114,6 +114,35 @@ describe('campionati', () => {
     await expect(champs.get(c.code)).rejects.toThrow('non trovato');
   });
 
+  it('concluso: vince il primo, non si modifica, si può riaprire', async () => {
+    const { champs } = await setup('Anna', 'Bruno', 'Carla');
+    const [anna, bruno] = [me('Anna'), me('Bruno')];
+    let c = await champs.create(anna, 'Coppa');
+    c = (await champs.act(bruno, c.code, { action: 'join' }))!;
+    await expect(champs.act(anna, c.code, { action: 'finish' })).rejects.toThrow('almeno 10 partite');
+    c = (await champs.act(anna, c.code, { action: 'addMember', username: 'Carla' }))!;
+    const [a, b, carla] = c.members.map((m) => m.id);
+    const add = {
+      action: 'addGame',
+      playedAt: '2026-12-24',
+      places: [{ member: b, place: 1 }, { member: a, place: 2 }],
+    };
+    for (let i = 0; i < 9; i++) await champs.act(anna, c.code, add);
+    await expect(champs.act(anna, c.code, { action: 'finish' })).rejects.toThrow('almeno 10 partite');
+    // Carla è prima, ma ha giocato solo una partita.
+    const places = [carla, b, a].map((member, i) => ({ member, place: i + 1 }));
+    c = (await champs.act(anna, c.code, { ...add, places }))!;
+    await expect(champs.act(bruno, c.code, { action: 'finish' })).rejects.toThrow('Solo chi lo ha creato');
+    c = (await champs.act(anna, c.code, { action: 'finish' }))!;
+    expect(c.closed!.wonBy).toEqual(['Bruno']);
+    expect((await champs.mine(bruno))[0].wonBy).toEqual(['Bruno']);
+    await expect(champs.act(anna, c.code, add)).rejects.toThrow('concluso');
+    await expect(champs.act(bruno, c.code, { action: 'reopen' })).rejects.toThrow('Solo chi lo ha creato');
+    c = (await champs.act(anna, c.code, { action: 'reopen' }))!;
+    expect(c.closed).toBeUndefined();
+    expect((await champs.act(anna, c.code, add))!.games).toHaveLength(11);
+  });
+
   it('importa una partita giocata nell’app, una volta sola, aggiungendo chi manca', async () => {
     const { champs } = await setup('Anna', 'Bruno', 'Carla');
     const anna = me('Anna');

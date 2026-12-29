@@ -45,6 +45,8 @@ export interface Championship {
   createdAt: string;
   members: ChampMember[];
   games: ChampGame[];
+  /** Concluso da chi l'ha creato: non si modifica più, a meno di riaprirlo. */
+  closed?: { at: string; wonBy: string[] };
 }
 
 export interface ChampStanding {
@@ -67,6 +69,8 @@ export interface ChampSummary {
   owner: string;
   members: number;
   games: number;
+  /** Nomi utente dei vincitori, se è concluso (più di uno a pari punti). */
+  wonBy?: string[];
 }
 
 /** Partita di una stanza creata dentro un campionato, da aggiungere quando finisce. */
@@ -89,6 +93,9 @@ export type ChampAction =
   | { action: 'addAppGame'; recordId: string; playedAt: string; placings: { account: string; place: number }[] }
   | { action: 'editGame'; game: string; playedAt: string; places: { member: string; place: number }[]; note?: string }
   | { action: 'removeGame'; game: string }
+  /** Conclude il campionato: vince il primo in classifica con abbastanza partite. Solo chi l'ha creato, come per riaprirlo. */
+  | { action: 'finish' }
+  | { action: 'reopen' }
   | { action: 'delete' };
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -163,6 +170,15 @@ export function standings(c: Championship): ChampStanding[] {
   }));
 }
 
+/** Partite che deve aver giocato chi vince un campionato. */
+export const WINNER_MIN_GAMES = 10;
+
+/** Chi vincerebbe concludendo ora: il primo in classifica tra chi ha giocato abbastanza (più di uno a pari punti). */
+export function champLeaders(ranking: ChampStanding[]): ChampStanding[] {
+  const eligible = ranking.filter((s) => s.games >= WINNER_MIN_GAMES);
+  return eligible.filter((s) => s.rating === eligible[0].rating);
+}
+
 export class ChampionshipService {
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -179,7 +195,14 @@ export class ChampionshipService {
     return all
       .filter((c) => c.members.some((m) => m.account === me.username))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((c) => ({ code: c.code, name: c.name, owner: c.owner, members: c.members.length, games: c.games.length }));
+      .map((c) => ({
+        code: c.code,
+        name: c.name,
+        owner: c.owner,
+        members: c.members.length,
+        games: c.games.length,
+        ...(c.closed && { wonBy: c.closed.wonBy }),
+      }));
   }
 
   create(me: PublicAccount, nameIn: unknown): Promise<ChampionshipView> {
@@ -212,6 +235,9 @@ export class ChampionshipService {
       const a = body as ChampAction;
       const isMember = c.members.some((m) => m.account === me.username);
       if (a.action !== 'join' && !isMember) throw new AccountError('Entra nel campionato per modificarlo', 403);
+      if (c.closed && a.action !== 'reopen' && a.action !== 'delete') {
+        throw new AccountError('Il campionato è concluso: per modificarlo va riaperto');
+      }
       const now = new Date().toISOString();
       const member = (id: unknown) => {
         const m = c.members.find((x) => x.id === id);
@@ -297,6 +323,20 @@ export class ChampionshipService {
           c.games = c.games.filter((x) => x.id !== g.id);
           break;
         }
+        case 'finish': {
+          if (c.owner !== me.username) throw new AccountError('Solo chi lo ha creato può concludere il campionato', 403);
+          const best = champLeaders(standings(c)).map((s) => s.member);
+          if (best.length === 0) {
+            throw new AccountError(`Per vincere servono almeno ${WINNER_MIN_GAMES} partite: nessuno ci è ancora arrivato`);
+          }
+          const wonBy = c.members.flatMap((m) => (best.includes(m.id) && m.account ? [m.account] : []));
+          c.closed = { at: now, wonBy };
+          break;
+        }
+        case 'reopen':
+          if (c.owner !== me.username) throw new AccountError('Solo chi lo ha creato può riaprire il campionato', 403);
+          delete c.closed;
+          break;
         case 'delete': {
           if (c.owner !== me.username) throw new AccountError('Solo chi lo ha creato può eliminare il campionato', 403);
           await this.store.delete(champKey(c.code));

@@ -110,7 +110,9 @@ ordine di arrivo, data), e partite multiplayer giocate nell'app: quelle create
 dal campionato ("Gioca una partita") si aggiungono da sole quando finiscono, le
 altre si scelgono dallo storico (l'ordine di arrivo si ricava dai round). Tutti i partecipanti hanno
 un account; ognuno può aggiungere e correggere le partite. Contano solo nella
-classifica del loro campionato (`engine/src/championships.ts`).
+classifica del loro campionato (`engine/src/championships.ts`). Chi ha creato un
+campionato può concluderlo: vince il primo in classifica tra chi ha giocato almeno 10
+partite.
 
 ### Notifiche
 
@@ -125,9 +127,18 @@ Non c'è niente da configurare: le chiavi si creano da sole la prima volta
 
 Nelle stanze multiplayer c'è una chat (tasto 💬), dalla sala d'attesa al
 riepilogo finale: testo libero o frasi rapide, che si cambiano in
-`app/src/game/quickPhrases.ts`. La stanza tiene solo gli ultimi 30 messaggi e
+Personalizza (quelle di partenza sono in `app/src/game/quickPhrases.ts`). La stanza tiene solo gli ultimi 30 messaggi e
 non li salva nello storico. Durante la partita i messaggi compaiono come fumetti
 accanto a chi li manda.
+
+### Personalizzazione e sblocchi
+
+In Personalizza si scelgono tavolo, dorso, mazzo e frasi rapide. Alcuni dorsi
+si sbloccano con prove di abilità nelle partite classificate, libere o di
+campionato (non contano quelle in cui un bot ha sostituito il giocatore). Obiettivi
+in `engine/src/cosmetics.ts`, calcolo in `engine/src/skill.ts`, colori in
+`app/src/styles.css`, dorsi illustrati in `app/public/backs/` (non sono nel
+repository: senza quei file si vede un dorso a tinta unita). Online ognuno vede il dorso scelto dagli altri.
 
 ### Eliminati
 

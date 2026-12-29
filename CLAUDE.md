@@ -15,12 +15,14 @@ sulle funzioni (Elo, campionati, notifiche, deploy) sono in `README.md`.
   - `ismcts.ts`, `inference.ts`, `heuristic.ts`, `bots.ts` bot e ricerca
   - `room.ts` stanze multiplayer; `protocol.ts` messaggi app/server
   - `accounts.ts`, `elo.ts`, `championships.ts`, `records.ts`, `stats.ts`, `push.ts`
+  - `cosmetics.ts` tavoli e dorsi, con gli obiettivi per sbloccarli; `skill.ts` li misura (solo classificate)
 - `app/src/`: React + Vite
   - `components/Table.tsx` tavolo di gioco, usato sia contro i bot sia online
   - `components/` anche `Card`, `RoundSummary`, `Chat`, `Notifications`
   - `screens/` una schermata per file; `App.tsx` menu e navigazione
   - `game/useLocalGame.ts` partita contro i bot; `game/useRemoteGame.ts` multiplayer
   - `game/push.ts`, `vibration.ts`, `useBubbles.ts` notifiche, vibrazione, fumetti chat
+  - `game/appearance.ts`, `unlocks.ts`, `quickPhrases.ts` personalizzazione (schermata `Customize`)
   - `styles.css` tutto il CSS, diviso in sezioni con commenti
 - `worker/src/index.ts`: versione online (Cloudflare, Durable Objects)
 - `server/src/index.ts`: server per PC e sviluppo, stessa logica di `room.ts`

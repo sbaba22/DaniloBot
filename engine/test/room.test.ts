@@ -104,6 +104,19 @@ describe('stanza classificata', () => {
     expect(core.data.seats[p].away).toBe(false);
   });
 
+  it('il registro segna per chi ha giocato un bot', () => {
+    const { core, tokens } = rankedRoom(['Anna', 'Bruno', 'Carla']);
+    core.start(tokens[0]);
+    const s = core.data.state!;
+    core.leave(tokens[1]);
+    while (s.phase === 'declare' || s.phase === 'play') {
+      if (s.toMove === 1) vi.advanceTimersByTime(10);
+      else core.move(tokens[s.toMove], legalMoves(s)[0]);
+    }
+    expect(core.data.record!.rounds[0].substituted).toEqual([1]);
+    expect(core.data.substituted).toEqual([]);
+  });
+
   it('se il tempo scade gioca il bot; chi torna riprende con il tempo pieno', () => {
     const { core, tokens } = rankedRoom(['Anna', 'Bruno', 'Carla']);
     core.start(tokens[0]);
@@ -426,6 +439,26 @@ describe('gioca ancora', () => {
     send(anna, { t: 'askHand', seat: 2 });
     core.leave(carla);
     expect(last(anna).obs.knownHands[2]).toEqual(s.hands[2]);
+  });
+
+  it('ognuno mostra il proprio dorso, anche nella partita successiva', () => {
+    const { core, tokens, sent, finish, say } = room({}, ['Anna', 'Bruno']);
+    const [anna, bruno] = tokens;
+    const rejoin = (token: string, back: string) =>
+      handleRoomMessage(core, () => core, { token: null, send: () => undefined }, { t: 'rejoin', token, back });
+    rejoin(anna, 'fulmine');
+    rejoin(bruno, 'inventato');
+    core.start(anna);
+    const backs = () => {
+      const m = sent.filter((x) => x.token === bruno && x.msg.t === 'game').at(-1)!.msg;
+      return m.t === 'game' ? m.backs!.slice(0, 3) : [];
+    };
+    expect(backs()).toEqual(['fulmine', null, null]);
+    finish();
+    say(anna, { t: 'again' });
+    say(bruno, { t: 'again' });
+    core.start(anna);
+    expect(backs()[0]).toBe('fulmine');
   });
 
   it('la stanza di un campionato viene annunciata una volta, alla creazione', () => {

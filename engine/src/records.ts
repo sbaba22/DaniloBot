@@ -18,6 +18,8 @@ export interface RoundRecord {
   declarations: (number | null)[];
   tricksWon: number[];
   livesLost: number[];
+  /** Posti di persone per cui ha giocato un bot (assenti o fuori tempo), se ce ne sono. */
+  substituted?: number[];
 }
 
 export interface PlayerRecord {

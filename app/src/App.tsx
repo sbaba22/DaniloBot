@@ -7,6 +7,7 @@ import { syncPush } from './game/push';
 import { LocalGameConfig } from './game/useLocalGame';
 import { Account } from './screens/Account';
 import { Championships } from './screens/Championships';
+import { Customize } from './screens/Customize';
 import { Leaderboard } from './screens/Leaderboard';
 import { LocalGame } from './screens/LocalGame';
 import { Multiplayer } from './screens/Multiplayer';
@@ -21,6 +22,7 @@ type Screen =
   | { name: 'account'; returnCode?: string; returnTo?: Screen }
   | { name: 'championships'; code?: string }
   | { name: 'leaderboard' }
+  | { name: 'customize' }
   | { name: 'settings' }
   | { name: 'records' };
 
@@ -99,6 +101,7 @@ export default function App() {
       )}
       {screen.name === 'leaderboard' && <Leaderboard onBack={home} />}
       {screen.name === 'records' && <Records onBack={home} />}
+      {screen.name === 'customize' && <Customize onBack={home} />}
       {screen.name === 'settings' && (
         <Settings
           onBack={home}
@@ -143,6 +146,9 @@ function Home({ go }: { go: (s: Screen) => void }) {
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'records' })}>
           Storico e statistiche
+        </button>
+        <button type="button" className="big" onClick={() => go({ name: 'customize' })}>
+          Personalizza
         </button>
         <button type="button" className="big" onClick={() => go({ name: 'settings' })}>
           Impostazioni

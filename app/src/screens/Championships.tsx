@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { accountPlacings } from '@danilobot/engine';
+import { WINNER_MIN_GAMES, accountPlacings, champLeaders } from '@danilobot/engine';
 import type { ChampAction, ChampGame, ChampSummary, ChampionshipView, GameRecord } from '@danilobot/engine';
 import { fetchMyRecords, loadAccount } from '../game/account';
 import { loadRecords } from '../game/records';
@@ -95,7 +95,7 @@ function ChampList({ onOpen }: { onOpen: (code: string) => void }) {
                 <strong>{c.name}</strong>
               </button>
               <span className="muted">
-                {c.members} giocatori · {c.games} partite · creato da {c.owner}
+                {c.members} giocatori · {c.games} partite · {c.wonBy ? `concluso, vince ${c.wonBy.join(' e ')}` : `creato da ${c.owner}`}
               </span>
             </li>
           ))}
@@ -263,7 +263,15 @@ function ChampDetail({
       {header}
       {error && <p className="form-error">{error}</p>}
 
-      {!member && (
+      {c.closed && (
+        <div className="panel champ-closed">
+          <h3>🏆 Vince {c.closed.wonBy.join(' e ')}</h3>
+          <small className="muted">Concluso il {new Date(c.closed.at).toLocaleDateString('it-IT')}.</small>
+          {c.closed.wonBy.includes(me) && <p>Hai sbloccato il dorso Pietra: lo trovi in Personalizza.</p>}
+        </div>
+      )}
+
+      {!member && !c.closed && (
         <div className="panel">
           <h3>Entra nel campionato</h3>
           <p className="muted">Così compari in classifica e puoi aggiungere e correggere le partite.</p>
@@ -273,7 +281,7 @@ function ChampDetail({
         </div>
       )}
 
-      {member && (
+      {member && !c.closed && (
         <button type="button" className="primary big" onClick={() => onPlay({ code: c.code, name: c.name })}>
           Gioca una partita
         </button>
@@ -332,7 +340,7 @@ function ChampDetail({
 
       {tab === 'partite' && (
         <>
-          {member && (
+          {member && !c.closed && (
             <div className="row">
               <button type="button" className="grow" onClick={() => setEditing('app')}>
                 + Partita giocata nell'app
@@ -348,7 +356,7 @@ function ChampDetail({
               <li key={g.id}>
                 <div className="record-head">
                   <strong>{new Date(`${g.playedAt}T12:00:00`).toLocaleDateString('it-IT')}</strong>
-                  {member && (
+                  {member && !c.closed && (
                     <button type="button" className="link inline" onClick={() => setEditing(g)}>
                       Modifica
                     </button>
@@ -372,10 +380,10 @@ function ChampDetail({
         </>
       )}
 
-      {tab === 'giocatori' && <MembersTab champ={c} canEdit={!!member} busy={busy} run={run} />}
+      {tab === 'giocatori' && <MembersTab champ={c} canEdit={!!member && !c.closed} busy={busy} run={run} />}
 
       {tab === 'impostazioni' && (
-        <SettingsTab champ={c} me={me} canEdit={!!member} busy={busy} run={run} />
+        <SettingsTab champ={c} me={me} canEdit={!!member && !c.closed} busy={busy} run={run} />
       )}
     </div>
   );
@@ -460,6 +468,7 @@ function SettingsTab({
   run: (a: ChampAction) => Promise<boolean>;
 }) {
   const [name, setName] = useState(champ.name);
+  const leaders = champLeaders(champ.standings).map((s) => s.name);
   const link = `${location.origin}/?campionato=${champ.code}`;
   return (
     <>
@@ -495,6 +504,28 @@ function SettingsTab({
             </button>
           </div>
         </form>
+      )}
+      {champ.owner === me && !champ.closed && (
+        <>
+          <button
+            type="button"
+            disabled={busy || leaders.length === 0}
+            onClick={() =>
+              confirm(`Concludere "${champ.name}"? Vince ${leaders.join(' e ')}.`) && void run({ action: 'finish' })
+            }
+          >
+            🏆 Concludi il campionato
+          </button>
+          <small className="muted">
+            Vince il primo in classifica tra chi ha giocato almeno {WINNER_MIN_GAMES} partite
+            {leaders.length === 0 ? ': per ora nessuno.' : `: ora ${leaders.join(' e ')}.`}
+          </small>
+        </>
+      )}
+      {champ.owner === me && champ.closed && (
+        <button type="button" disabled={busy} onClick={() => void run({ action: 'reopen' })}>
+          Riapri il campionato
+        </button>
       )}
       {champ.owner === me && (
         <button

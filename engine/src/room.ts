@@ -12,6 +12,7 @@
 
 import type { EloChange, PublicAccount } from './accounts';
 import { botFromSpec } from './bots';
+import { validBack } from './cosmetics';
 import { observe, revealHands } from './observation';
 import { CHAT_MAX_LENGTH, type ClientMessage, type Peek, type RoomSettings, type ServerMessage } from './protocol';
 import type { ChampRoomGame } from './championships';
@@ -63,6 +64,8 @@ export interface RoomSeat {
   away?: boolean;
   /** Sala d'attesa dopo una partita: non ha ancora scelto se giocare di nuovo. */
   waiting?: boolean;
+  /** Dorso delle sue carte. */
+  back?: string;
 }
 
 export interface RoomData {
@@ -74,6 +77,8 @@ export interface RoomData {
   state: GameState | null;
   record: GameRecord | null;
   initialHands: number[][];
+  /** Posti di persone per cui un bot ha giocato in questo round. */
+  substituted?: number[];
   lastActivity: number;
   /** Partite classificate: scadenza della mossa o del prossimo round. */
   deadline?: number | null;
@@ -236,6 +241,7 @@ export class RoomCore {
       const seat = d.seats[i];
       seat.bot = true;
       seat.token = '';
+      seat.back = undefined;
       seat.name = `${seat.name} (bot)`;
       // Le sue richieste non servono più; a quelle ricevute ora risponde il bot, che accetta sempre.
       d.peeks = d.peeks?.filter((k) => k.from !== i).map((k) => (k.to === i ? { ...k, ok: true } : k));
@@ -271,6 +277,11 @@ export class RoomCore {
     d.seats[i].away = false;
     this.touch();
     if (d.state?.toMove === i) this.scheduleNext();
+  }
+
+  setBack(token: string, back: unknown): void {
+    const seat = this.data.seats[this.seatOf(token)];
+    if (seat) seat.back = validBack(back) ?? seat.back;
   }
 
   /** Token del posto di questo account in una classificata già iniziata. */
@@ -324,6 +335,7 @@ export class RoomCore {
             account: { username: s.account.username, elo: elo.get(s.account.username) ?? s.account.elo },
           }),
           waiting: s.token !== token,
+          ...(s.back && { back: s.back }),
         }));
       d.hostToken = token;
       d.state = null;
@@ -431,6 +443,8 @@ export class RoomCore {
       }
       this.setAway(seat);
     }
+    const played = (d.substituted ??= []);
+    if (d.seats[s.toMove].away && !played.includes(s.toMove)) played.push(s.toMove);
     const bot = botFromSpec(BOT_SPECS[this.data.settings.botLevel]);
     this.apply(bot.choose(observe(s, s.toMove), cryptoRng));
   }
@@ -442,7 +456,11 @@ export class RoomCore {
     const trickDone = move.type === 'play' && s.trick.length === 0;
     if (s.phase === 'roundOver' || s.phase === 'gameOver') {
       const rec = d.record!;
-      rec.rounds.push(roundRecord(s, d.initialHands));
+      rec.rounds.push({
+        ...roundRecord(s, d.initialHands),
+        ...(d.substituted?.length && { substituted: d.substituted }),
+      });
+      d.substituted = [];
       if (s.phase === 'gameOver') {
         rec.winner = s.winner;
         rec.endedAt = new Date().toISOString();
@@ -622,6 +640,7 @@ export class RoomCore {
           names: d.seats.map((p) => (p.away ? `${p.name} (bot)` : p.name)),
           bots: d.seats.map((_, p) => this.botPlays(p)),
           connected: d.seats.map((p, j) => this.botPlays(j) || this.host.isConnected(p.token)),
+          backs: d.seats.map((p) => p.back ?? null),
           host: hostIndex,
           msLeft: d.deadline ? Math.max(0, d.deadline - Date.now()) : null,
           elo: d.elo ?? null,
@@ -654,7 +673,8 @@ export function handleRoomMessage(
   conn: RoomConnection,
   msg: ClientMessage,
 ): RoomCore | null {
-  const joined = (room: RoomCore, token: string) => {
+  const joined = (room: RoomCore, token: string, back: unknown) => {
+    room.setBack(token, back);
     conn.token = token;
     conn.send({ t: 'joined', code: room.data.code, seat: room.seatOf(token), token });
     room.broadcast();
@@ -672,7 +692,7 @@ export function handleRoomMessage(
     case 'create': {
       if (core && !roomReusable(core.data)) throw new Error('Codice già in uso, riprova');
       const room = createCore(validSettings(msg.settings));
-      joined(room, room.addPlayer(String(msg.name ?? ''), conn.account));
+      joined(room, room.addPlayer(String(msg.name ?? ''), conn.account), msg.back);
       room.announce();
       return room;
     }
@@ -680,13 +700,13 @@ export function handleRoomMessage(
       if (!core) throw new Error('Stanza non trovata');
       const back = core.tokenForAccount(conn.account);
       if (back) core.resume(back);
-      joined(core, back ?? core.addPlayer(String(msg.name ?? ''), conn.account));
+      joined(core, back ?? core.addPlayer(String(msg.name ?? ''), conn.account), msg.back);
       return core;
     }
     case 'rejoin': {
       if (!core || core.seatOf(msg.token) < 0) throw new Error('Impossibile rientrare nella stanza');
       core.resume(msg.token);
-      joined(core, msg.token);
+      joined(core, msg.token, msg.back);
       return core;
     }
     case 'start': {

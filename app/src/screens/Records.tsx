@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { GameRecord } from '@danilobot/engine';
-import { fetchMyRecords, loadAccount } from '../game/account';
-import { deleteRecord, loadRecords } from '../game/records';
+import { deleteRecord } from '../game/records';
+import { useRecords } from '../game/useRecords';
 import { Stats } from './Stats';
 
 /**
@@ -10,26 +10,8 @@ import { Stats } from './Stats';
  * del proprio account giocate da altri dispositivi.
  */
 export function Records({ onBack }: { onBack: () => void }) {
-  const account = loadAccount();
+  const { account, all, localIds, status, reload } = useRecords();
   const [tab, setTab] = useState<'games' | 'stats'>('games');
-  const [records, setRecords] = useState<GameRecord[]>(loadRecords);
-  const [online, setOnline] = useState<{ status: 'off' | 'loading' | 'ok' | 'error'; list: GameRecord[] }>({
-    status: account ? 'loading' : 'off',
-    list: [],
-  });
-
-  useEffect(() => {
-    if (!account) return;
-    fetchMyRecords().then(
-      (list) => setOnline({ status: 'ok', list }),
-      () => setOnline({ status: 'error', list: [] }),
-    );
-  }, []);
-
-  const localIds = new Set(records.map((r) => r.id));
-  const all = [...records, ...online.list.filter((r) => !localIds.has(r.id))].sort((a, b) =>
-    b.startedAt.localeCompare(a.startedAt),
-  );
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
@@ -61,10 +43,10 @@ export function Records({ onBack }: { onBack: () => void }) {
           ? `Le partite giocate su questo dispositivo e quelle online dell'account ${account.username}.`
           : "Le partite giocate su questo dispositivo. Accedi al tuo account per vedere anche quelle online giocate da altri dispositivi."}
       </p>
-      {online.status === 'loading' && <p className="muted">Carico le partite online…</p>}
-      {online.status === 'error' && <p className="muted">Partite online non disponibili ora (sei offline?).</p>}
+      {status === 'loading' && <p className="muted">Carico le partite online…</p>}
+      {status === 'error' && <p className="muted">Partite online non disponibili ora (sei offline?).</p>}
       {tab === 'stats' && <Stats records={all} username={account?.username ?? null} />}
-      {tab === 'games' && all.length === 0 && online.status !== 'loading' && <p className="muted">Nessuna partita ancora.</p>}
+      {tab === 'games' && all.length === 0 && status !== 'loading' && <p className="muted">Nessuna partita ancora.</p>}
       {tab === 'games' && all.length > 0 && (
         <button type="button" onClick={exportJson}>
           Esporta (JSON)
@@ -81,7 +63,7 @@ export function Records({ onBack }: { onBack: () => void }) {
                   onClick={() => {
                     if (confirm('Eliminare questa partita dallo storico di questo dispositivo?')) {
                       deleteRecord(r.id);
-                      setRecords(loadRecords());
+                      reload();
                     }
                   }}
                 >

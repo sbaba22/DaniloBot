@@ -22,7 +22,7 @@ export interface LocalGameConfig {
 
 export const HUMAN = 0;
 /** Tempi dell'animazione (modificabili nei test). */
-export const timing = { botDelayMs: 550, trickPauseMs: 1400 };
+export const timing = { botDelayMs: 550, trickPauseMs: 1700 };
 
 export function useLocalGame(config: LocalGameConfig) {
   const rngRef = useRef(mulberry32((Math.random() * 2 ** 32) >>> 0));

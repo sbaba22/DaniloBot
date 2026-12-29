@@ -16,3 +16,5 @@ export * from './accounts';
 export * from './championships';
 export * from './push';
 export * from './stats';
+export * from './skill';
+export * from './cosmetics';

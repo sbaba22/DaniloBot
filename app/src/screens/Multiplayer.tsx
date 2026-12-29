@@ -393,6 +393,7 @@ function RemoteGame({
         onRequestHint={request}
         status={status}
         bubbles={playing || shownTrick ? bubbles : undefined}
+        backs={game.backs}
         spectate={{
           asked: mine.filter((k) => !k.ok).map((k) => k.to),
           shown: mine.filter((k) => k.ok).map((k) => k.to),

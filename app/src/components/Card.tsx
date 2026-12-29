@@ -1,4 +1,5 @@
-import { ACE_OF_COINS, rankOf, suitOf } from '@danilobot/engine';
+import { ACE_OF_COINS, BACKS, rankOf, suitOf } from '@danilobot/engine';
+import { useBack } from '../game/appearance';
 import { DeckId, deckImage, useDeck } from '../game/deck';
 
 const RANK_LABELS = ['A', '2', '3', '4', '5', '6', '7', 'F', 'C', 'R'];
@@ -51,13 +52,17 @@ interface CardProps {
   label?: string;
   /** Mazzo da usare al posto di quello scelto (per le anteprime). */
   deck?: DeckId;
+  /** Dorso, se la carta è coperta; di base quello scelto da me. */
+  back?: string | null;
 }
 
-export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight, label, deck: deckProp }: CardProps) {
+export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight, label, deck: deckProp, back }: CardProps) {
   const chosenDeck = useDeck();
+  const myBack = useBack();
+  const design = card === null ? (BACKS.find((b) => b.id === (back ?? myBack)) ?? BACKS[0]) : null;
   const deck = deckProp ?? chosenDeck;
   const image = card !== null && deck !== 'minimal';
-  const cls = `card card-${size}${card === null ? ' card-back' : ''}${image ? ' card-image' : ''}${
+  const cls = `card card-${size}${design ? ` card-back back-${design.id}` : ''}${image ? ' card-image' : ''}${
     onClick && !disabled ? ' card-clickable' : ''
   }${highlight ? ' card-highlight' : ''}${disabled ? ' card-disabled' : ''}`;
 
@@ -67,7 +72,11 @@ export function Card({ card, aceHigh, size = 'md', onClick, disabled, highlight,
 
   const content =
     card === null ? (
-      <div className="card-back-pattern" />
+      design?.image ? (
+        <img className="card-back-img" src={`/backs/${design.id}.webp`} alt="" draggable={false} />
+      ) : (
+        <div className="card-back-pattern">{design?.emblem && <span className="card-emblem">{design.emblem}</span>}</div>
+      )
     ) : deck !== 'minimal' ? (
       <>
         <img className="card-img" src={deckImage(deck, card)} alt="" draggable={false} />

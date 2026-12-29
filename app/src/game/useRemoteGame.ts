@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadAccount } from './account';
+import { getBack } from './appearance';
 import { saveRecord } from './records';
 import type { ChatMessage, ClientMessage, Move, PlayedCard, RoomSettings, ServerMessage } from '@danilobot/engine';
 
@@ -7,7 +8,7 @@ type LobbyMsg = Extract<ServerMessage, { t: 'lobby' }>;
 type GameMsg = Extract<ServerMessage, { t: 'game' }>;
 
 export const SESSION_KEY = 'danilobot.session.v1';
-const TRICK_PAUSE_MS = 1400;
+const TRICK_PAUSE_MS = 1700;
 /** Dopo quanto spariscono da soli i messaggi di errore. */
 const ERROR_MS = 4000;
 
@@ -46,6 +47,10 @@ function roomUrl(code: string): string {
 export function inviteLink(code: string): string {
   return `${location.origin}/?stanza=${code}`;
 }
+
+/** Chi entra in una stanza dice anche quale dorso ha scelto. */
+const encode = (msg: ClientMessage): string =>
+  JSON.stringify(msg.t === 'create' || msg.t === 'join' || msg.t === 'rejoin' ? { ...msg, back: getBack() } : msg);
 
 /**
  * Connessione a una stanza multiplayer. Si collega solo quando serve (crea,
@@ -170,7 +175,7 @@ export function useRemoteGame() {
       wsRef.current = ws;
       ws.onopen = () => {
         setConnected(true);
-        ws.send(JSON.stringify(first));
+        ws.send(encode(first));
       };
       ws.onmessage = (e) => handleMessage(JSON.parse(e.data) as ServerMessage);
       ws.onerror = () => setBusy(false);
@@ -218,7 +223,7 @@ export function useRemoteGame() {
   const send = (msg: ClientMessage): boolean => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      ws.send(encode(msg));
       return true;
     }
     showError('Connessione persa, riprovo…');

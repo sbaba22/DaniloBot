@@ -65,7 +65,7 @@ it('da una notifica si entra subito nella stanza, una volta sola', async () => {
   store.set('danilobot.account.v1', JSON.stringify({ username: 'anna', session: 's' }));
   show();
   await wait();
-  expect(sent).toEqual([{ room: 'ABCD', msg: { t: 'join', name: 'anna', session: 's' } }]);
+  expect(sent).toEqual([{ room: 'ABCD', msg: { t: 'join', name: 'anna', session: 's', back: 'classico' } }]);
 });
 
 it('se la vecchia stanza non esiste più, si entra in quella nuova', async () => {
